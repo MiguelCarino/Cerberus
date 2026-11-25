@@ -30,9 +30,39 @@ Linux only.
 
 ## Install
 
-You need Go 1.26 or later to build, and `git` and `bash` for sessions. Optional: `llama-server`, LM
-Studio, Ollama; `nvidia-smi` (NVIDIA) or the amdgpu driver (AMD) for GPU readings; `bwrap` for the
-sandbox; `ffmpeg` and a local Whisper for voice; Tailscale for phone access.
+### Dependencies per platform
+
+| | Build | Develop and test | Run |
+|---|---|---|---|
+| **Linux** | Go 1.26+ (or only podman: `make container`) | `make`, a C compiler (`go test -race` needs cgo), Node.js 20+ (`make test-web`), Python 3; for the icons `rsvg-convert` and Pillow | `git` and `bash` for sessions. Optional: an engine (`llama-server` from llama.cpp, or Ollama), `bwrap` for the sandbox, `ffmpeg` and a local Whisper (`whisper-cli`) for voice, `nvidia-smi` (NVIDIA's driver) or the amdgpu driver for GPU readings, a private VPN address for phone access (below) |
+| **macOS** | Go 1.26+ | the same | `git` and `bash`; an engine, `ffmpeg` and Whisper optional. No sandbox (`bwrap` is Linux only) and no `install-service`: run `cerberus serve` |
+| **Windows** | Go 1.26+ (or cross-built on Linux: `make cross`) | not tried there: `make vet` checks the Windows build from Linux | the gateway and models; no agent sessions yet (no PTY) and no `install-service` |
+
+```
+# Fedora (on an Atomic desktop, inside a toolbox)
+sudo dnf install golang make gcc git-core bash nodejs python3 python3-pillow librsvg2-tools
+sudo dnf install bubblewrap ffmpeg-free llama-cpp       # optional, to run: sandbox, voice, an engine
+```
+
+```
+# Debian 13+ / Ubuntu (Go 1.26 from go.dev: the distributions' is older)
+sudo apt install make gcc git bash nodejs python3 python3-pil librsvg2-bin
+sudo apt install bubblewrap ffmpeg                       # optional, to run: sandbox, voice
+```
+
+On a Mac, with Homebrew only:
+
+```
+brew install go git bash node python pillow librsvg
+brew install llama.cpp ffmpeg                            # optional, to run: an engine, voice
+```
+
+On Windows:
+
+```
+winget install --id GoLang.Go
+winget install --id Git.Git
+```
 
 ```sh
 make build                        # dist/cerberus: one static binary, version 0.0.<commits>
