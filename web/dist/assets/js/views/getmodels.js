@@ -1,7 +1,8 @@
 // "Get models" sheet in Models (day phase 6): download local models without
-// the CLI. One box takes an LM Studio model name (`lms get` picks the best match), an Ollama name
-// ("qwen2.5-coder:7b", or "ollama <name>") or a Hugging Face .gguf link
-// (into the llama.cpp models folder). The queue below shows each download's
+// the CLI. One box takes a Hugging Face GGUF for llama.cpp, the default
+// engine (owner/repo:QUANT as llama-server -hf takes it, a repo link or a
+// .gguf link, into the llama.cpp models folder), or for the extras an
+// Ollama name ("ollama qwen2.5-coder:7b") or an LM Studio name ("lms qwen3-8b"). The queue below shows each download's
 // progress (bytes, rate, ETA) from the event stream, with Cancel. A
 // download never loads the model.
 
@@ -14,12 +15,12 @@ import {
 } from '../downloads.js';
 
 const HINT = {
-  empty: 'Type an LM Studio model name, an Ollama name such as llama3.2:3b, or paste a Hugging Face .gguf link.',
-  lmstudio: 'LM Studio: lms get finds this name in its catalogue and downloads the best match. An owner/name it does not know is tried on Hugging Face.',
-  hfrepo: 'Hugging Face repo → LM Studio downloads the build (GGUF or MLX) that fits this machine.',
-  auto: 'LM Studio finds this name when it is installed, else Ollama pulls it. Type "ollama " or "lms " first to choose.',
-  ollama: 'Ollama: pulls this model by name.',
+  empty: 'Type a Hugging Face model as llama-server -hf takes it (unsloth/Qwen3-8B-GGUF:Q4_K_M), or paste a repo or .gguf link. "ollama NAME" and "lms NAME" use those engines.',
+  hfrepo: 'Hugging Face repo → llama.cpp: the .gguf for that quantization (Q4_K_M when none is named) into the llama.cpp models folder.',
   hf: 'Hugging Face file → the llama.cpp models folder (resumable, SHA-256 checked when published).',
+  auto: 'A name without owner/: LM Studio finds it when installed, else Ollama when it is on. For llama.cpp, type owner/repo:QUANT from Hugging Face.',
+  lmstudio: 'LM Studio: lms get finds this name in its catalogue and downloads the best match. An owner/name it does not know is tried on Hugging Face.',
+  ollama: 'Ollama: pulls this model by name.',
 };
 
 // openGetModels shows the sheet; it resolves when closed.
@@ -29,7 +30,7 @@ export function openGetModels() {
   let gone = false;
 
   const input = h('input', {
-    class: 'input', type: 'text', placeholder: 'Model name, name:tag or https://huggingface.co/…/model.gguf',
+    class: 'input', type: 'text', placeholder: 'owner/repo:Q4_K_M or https://huggingface.co/…/model.gguf',
     autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Model',
   });
   const hint = h('p', { class: 'gm-hint', text: HINT.empty });

@@ -1,11 +1,12 @@
 // Pure helpers for the "Get models" sheet (day phase 6): reading what the
-// user typed (a Hugging Face URL, an Ollama name, an LM Studio query),
+// user typed (a Hugging Face GGUF for llama.cpp, or for the extras an
+// Ollama name or an LM Studio query),
 // merging download progress from the event stream, and the progress text.
 // No DOM, so node --test imports them directly.
 
 import { fmtBytes, fmtBps } from './monitor.js';
 
-export const ENGINE_LABEL = { lmstudio: 'LM Studio', ollama: 'Ollama', llamacpp: 'llama.cpp' };
+export const ENGINE_LABEL = { llamacpp: 'llama.cpp', lmstudio: 'LM Studio', ollama: 'Ollama' };
 
 export const engineLabel = (e) => ENGINE_LABEL[e] || e || 'auto';
 
@@ -14,12 +15,19 @@ const FINAL = new Set(['done', 'failed', 'canceled']);
 // isFinal reports whether a download has stopped for good.
 export const isFinal = (it) => FINAL.has(it && it.state);
 
-// classifyRef reads the search box: a Hugging Face URL (or "hf.co/…")
-// goes to llama.cpp, "name:tag" or any name typed with the "ollama "
-// prefix goes to Ollama, "lms " to LM Studio, and anything else (a bare
-// name such as llama3.2) is left to the server: LM Studio when lms is
-// installed, else Ollama. Returns {engine, ref, kind, error}; engine ""
-// lets the server guess. kind is hf | ollama | lmstudio | auto | empty.
+// HF_REPO is a Hugging Face repo as llama-server -hf takes it:
+// owner/repo, or owner/repo:QUANT.
+const HF_REPO = /^([A-Za-z0-9][A-Za-z0-9._-]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)(:[A-Za-z0-9._-]+)?$/;
+
+// classifyRef reads the search box. llama.cpp first: a Hugging Face repo
+// as llama-server -hf takes it (owner/repo or owner/repo:Q4_K_M), a repo
+// page link or a .gguf file link (or "hf …") goes to llama.cpp. For the
+// extras, "ollama …" goes to Ollama and "lms …" to LM Studio. Anything else
+// (a bare name such as llama3.2 or qwen3:8b) is left to the server: LM
+// Studio when lms is installed, else Ollama when it is on, else llama.cpp,
+// which asks for owner/repo. Returns {engine, ref, kind, error}; engine ""
+// lets the server guess. kind is hfrepo | hf | ollama | lmstudio | auto |
+// empty.
 export function classifyRef(input) {
   const raw = String(input || '').trim();
   if (!raw) return { engine: '', ref: '', kind: 'empty', error: '' };
@@ -28,7 +36,10 @@ export function classifyRef(input) {
     const p = prefixed[1].toLowerCase();
     const rest = prefixed[2].trim();
     if (p === 'ollama') return { engine: 'ollama', ref: rest, kind: 'ollama', error: validOllama(rest) };
-    if (p === 'hf' || p === 'llamacpp') return classifyRef(/^https?:\/\//i.test(rest) ? rest : `https://huggingface.co/${rest}`);
+    if (p === 'hf' || p === 'llamacpp') {
+      if (HF_REPO.test(rest)) return { engine: 'llamacpp', ref: rest, kind: 'hfrepo', error: '' };
+      return classifyRef(/^https?:\/\//i.test(rest) ? rest : `https://huggingface.co/${rest}`);
+    }
     return { engine: 'lmstudio', ref: rest, kind: 'lmstudio', error: '' };
   }
   if (/^(https?:\/\/)?(www\.)?(huggingface\.co|hf\.co)\//i.test(raw)) {
@@ -37,19 +48,16 @@ export function classifyRef(input) {
     try { u = new URL(url); } catch { return { engine: 'llamacpp', ref: raw, kind: 'hf', error: 'Not a valid URL' }; }
     if (u.protocol !== 'https:') return { engine: 'llamacpp', ref: url, kind: 'hf', error: 'Hugging Face links must use https' };
     if (/\.gguf(\?|$)/i.test(u.pathname)) return { engine: 'llamacpp', ref: u.toString(), kind: 'hf', error: '' };
-    // A repo page (huggingface.co/<owner>/<repo>, maybe /tree/…): LM Studio
-    // downloads a whole repo, picking the build that fits this machine.
+    // A repo page (huggingface.co/<owner>/<repo>, maybe /tree/…): llama.cpp
+    // takes the repo's Q4_K_M file, as llama-server -hf does.
     const segs = u.pathname.split('/').filter(Boolean);
-    if (segs.length >= 2 && (segs.length === 2 || segs[2] === 'tree') && segs.slice(0, 2).every((s) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(s))) {
-      return { engine: 'lmstudio', ref: `https://huggingface.co/${segs[0]}/${segs[1]}`, kind: 'hfrepo', error: '' };
+    if (segs.length >= 2 && (segs.length === 2 || segs[2] === 'tree') && HF_REPO.test(`${segs[0]}/${segs[1]}`)) {
+      return { engine: 'llamacpp', ref: `${segs[0]}/${segs[1]}`, kind: 'hfrepo', error: '' };
     }
     return { engine: 'llamacpp', ref: u.toString(), kind: 'hf', error: 'Paste a repo link, or the link of one .gguf file (Files tab → the file → copy link)' };
   }
   if (/^https?:\/\//i.test(raw)) return { engine: '', ref: raw, kind: 'hf', error: 'Only Hugging Face links can be downloaded' };
-  // "name:tag" is how Ollama names models (llama3.2:3b, qwen2.5-coder:7b).
-  if (/^[a-z0-9][a-z0-9._-]*(\/[a-z0-9._-]+)?:[A-Za-z0-9._-]+$/.test(raw)) {
-    return { engine: 'ollama', ref: raw, kind: 'ollama', error: '' };
-  }
+  if (HF_REPO.test(raw)) return { engine: 'llamacpp', ref: raw, kind: 'hfrepo', error: '' };
   return { engine: '', ref: raw, kind: 'auto', error: '' };
 }
 

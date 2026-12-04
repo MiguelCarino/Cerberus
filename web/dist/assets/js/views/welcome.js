@@ -96,7 +96,7 @@ function openWelcome(config, models) {
             h('select', { class: 'select', onchange: (e) => { answers.model = e.target.value; } },
               h('option', { value: '', text: '(decide later)' }),
               ids.map((id) => h('option', { value: id, selected: id === answers.model, text: id }))))
-          : h('div', { class: 'alert info', text: 'No local models found yet. Install LM Studio, Ollama or llama.cpp, or add an API provider later in Settings › Gateway & spend.' }));
+          : h('div', { class: 'alert info', text: 'No local models found yet. Install llama.cpp (Fedora: sudo dnf install llama-cpp; Mac: brew install llama.cpp) and get a model in Models › Get models, or point Settings at a running llama-server. LM Studio and Ollama work too, or add an API provider later in Settings › Gateway & spend.' }));
     }
 
     function stepPhone() {

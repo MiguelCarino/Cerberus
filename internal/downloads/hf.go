@@ -128,9 +128,19 @@ func (l *linkedInfo) observe(h http.Header) {
 	}
 }
 
-// runHF downloads a GGUF into <models>/<owner>/<repo>/<file>.
+// runHF downloads a GGUF into <models>/<owner>/<repo>/<file>: a link's
+// file, or the file an owner/repo[:quant] reference names (hf_repo.go).
 func (m *Manager) runHF(ctx context.Context, j *job) error {
-	src, err := parseHFURL(j.req.Ref)
+	var src hfSource
+	var err error
+	if low := strings.ToLower(j.req.Ref); strings.HasPrefix(low, "https://") || strings.HasPrefix(low, "http://") {
+		src, err = parseHFURL(j.req.Ref)
+	} else {
+		src, err = m.resolveHFRepo(ctx, j, j.req.Ref)
+		if err == nil {
+			src = firstShard(src)
+		}
+	}
 	if err != nil {
 		return err
 	}

@@ -37,7 +37,8 @@ a smaller GPU share. Before railguard acts it asks through `railguard-pressure.j
 unloads idle models first.
 
 **Smoke and dev runs must not touch the desktop's engines.** A test or dev daemon (another port,
-a scratch config) sets `engines.lmstudio.enabled` and `engines.ollama.enabled` to `false`, and never
+a scratch config) sets `engines.lmstudio.enabled` and `engines.ollama.enabled` to `false` (and leaves
+`engines.llamacpp.url` empty, or points it at a server of its own), and never
 runs a bare `lms` command. Otherwise its first model listing starts LM Studio's daemon inside the
 test's own scope (an agent's command scope, with its memory cap), and every model the real service
 loads afterwards runs there. That is what happened on 2026-11-01.
@@ -93,8 +94,8 @@ another machine, set `server_key` to the Cerberus token and use an address from 
 
 What this gives the chat:
 
-- **One model list.** Cerberus' models appear as `server:<id>` entries: local models from llama.cpp,
-  LM Studio and Ollama, plus `<provider>/<model>` for every enabled cloud provider. `default` maps to
+- **One model list.** Cerberus' models appear as `server:<id>` entries: local models from llama.cpp
+  (and LM Studio and Ollama, the extras, when they are on), plus `<provider>/<model>` for every enabled cloud provider. `default` maps to
   `engines.default_model`.
 - **Load on demand.** Picking a model that isn't loaded makes Cerberus load it, after making room in
   VRAM by unloading idle models, least recently used first. Idle models unload after their TTL.
@@ -170,6 +171,7 @@ stubs where something isn't supported yet. What remains:
   behind `cerberus install-service`.
 - **GPU readings:** `nvidia-smi` works on Windows as on Linux. Apple Silicon needs a power source that
   does not require root (or reports energy as unknown, which the gateway already handles).
-- **Engines:** LM Studio and Ollama work as on Linux; `llama-server` binaries exist for both.
+- **Engines:** llama.cpp works as on Linux (`brew install llama.cpp` on a Mac, the
+  `llama-*-bin-win-*.zip` release on Windows); LM Studio and Ollama, the extras, too.
 - **Desktop client:** the Atrium-based client is Linux and Hyprland specific today; the island and
   bar pieces need native equivalents (menu bar item on macOS, tray on Windows).

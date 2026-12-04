@@ -207,25 +207,33 @@ test('normRuns accepts both shapes, newest attempt first', () => {
 
 // ---------- downloads ----------
 
-test('classifyRef routes HF links, Ollama names and LM Studio queries', () => {
+test('classifyRef routes HF repos and links to llama.cpp, Ollama names and LM Studio queries', () => {
   assert.deepEqual(classifyRef(''), { engine: '', ref: '', kind: 'empty', error: '' });
   const hf = classifyRef('https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/main/qwen2.5-7b-instruct-q4_k_m.gguf');
   assert.equal(hf.engine, 'llamacpp');
   assert.equal(hf.kind, 'hf');
   assert.equal(hf.error, '');
   assert.equal(classifyRef('hf.co/a/b/resolve/main/x.gguf').ref, 'https://hf.co/a/b/resolve/main/x.gguf');
+  // A repo page link is a llama.cpp download of its Q4_K_M file, as llama-server -hf takes it.
   assert.deepEqual(classifyRef('https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF'),
-    { engine: 'lmstudio', ref: 'https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF', kind: 'hfrepo', error: '' });
-  assert.equal(classifyRef('huggingface.co/unsloth/X-GGUF/tree/main').ref, 'https://huggingface.co/unsloth/X-GGUF');
+    { engine: 'llamacpp', ref: 'Qwen/Qwen2.5-7B-Instruct-GGUF', kind: 'hfrepo', error: '' });
+  assert.equal(classifyRef('huggingface.co/unsloth/X-GGUF/tree/main').ref, 'unsloth/X-GGUF');
+  // owner/repo[:QUANT], as llama-server -hf takes it.
+  assert.deepEqual(classifyRef('unsloth/Qwen3-8B-GGUF:Q4_K_M'),
+    { engine: 'llamacpp', ref: 'unsloth/Qwen3-8B-GGUF:Q4_K_M', kind: 'hfrepo', error: '' });
+  assert.deepEqual(classifyRef('ggml-org/gemma-3-4b-it-GGUF'),
+    { engine: 'llamacpp', ref: 'ggml-org/gemma-3-4b-it-GGUF', kind: 'hfrepo', error: '' });
+  assert.deepEqual(classifyRef('hf a/b:Q8_0'), { engine: 'llamacpp', ref: 'a/b:Q8_0', kind: 'hfrepo', error: '' });
   assert.equal(classifyRef('lms https://huggingface.co/unsloth/X-GGUF').engine, 'lmstudio');
   assert.match(classifyRef('https://huggingface.co/a/b/resolve/main/x.bin').error, /\.gguf/);
   assert.match(classifyRef('http://huggingface.co/a/b/x.gguf').error, /https/);
   assert.match(classifyRef('https://example.com/x.gguf').error, /Hugging Face/);
-  assert.deepEqual(classifyRef('qwen2.5-coder:7b'), { engine: 'ollama', ref: 'qwen2.5-coder:7b', kind: 'ollama', error: '' });
+  // name:tag has no owner, so llama.cpp cannot fetch it: the server picks an extra.
+  assert.deepEqual(classifyRef('qwen2.5-coder:7b'), { engine: '', ref: 'qwen2.5-coder:7b', kind: 'auto', error: '' });
   assert.equal(classifyRef('ollama llama3.2').engine, 'ollama');
   assert.equal(classifyRef('ollama: llama3.2').ref, 'llama3.2');
   assert.match(classifyRef('ollama Bad Name!').error, /Ollama/);
-  // A bare name is left to the server (LM Studio when lms exists, else Ollama).
+  // A bare name is left to the server (LM Studio when lms exists, else Ollama when on, else llama.cpp asks for owner/repo).
   assert.deepEqual(classifyRef('qwen 2.5 coder 7b'), { engine: '', ref: 'qwen 2.5 coder 7b', kind: 'auto', error: '' });
   assert.deepEqual(classifyRef('llama3.2'), { engine: '', ref: 'llama3.2', kind: 'auto', error: '' });
   assert.deepEqual(classifyRef('qwen3'), { engine: '', ref: 'qwen3', kind: 'auto', error: '' });

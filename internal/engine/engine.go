@@ -1,6 +1,8 @@
 // Package engine supervises the model backends Cerberus routes to: llama.cpp
-// processes it spawns itself, LM Studio and Ollama daemons it drives, and
-// cloud providers with OpenAI-compatible APIs.
+// (the default engine: a llama-server that already runs, router mode
+// included, or llama-server processes it spawns itself), the LM Studio and
+// Ollama daemons it drives as extras, and cloud providers with
+// OpenAI-compatible APIs.
 //
 // The Manager merges every backend's models into one list, resolves model IDs,
 // loads models on demand (making room in VRAM first), counts requests in
@@ -63,8 +65,9 @@ type ModelInfo struct {
 	// web-api), from llama.cpp's prompt_progress frames; nil otherwise.
 	// LM Studio and Ollama send no progress.
 	Prefill *Prefill `json:",omitempty"`
-	// Path is a llama.cpp model's .gguf file ("" for other engines). It is
-	// not part of any JSON reply.
+	// Path is a llama.cpp model's .gguf file ("" for other engines, and for
+	// a llama-server's model whose file Cerberus cannot see). It is not
+	// part of any JSON reply.
 	Path string `json:"-"`
 	// plan is set by the manager on the copy it hands to Backend.Load.
 	plan *loadPlan

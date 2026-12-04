@@ -108,8 +108,15 @@ func writeExec(t *testing.T, p, body string) {
 func TestInitDetect(t *testing.T) {
 	m, home, _ := fixtureMachine(t)
 	d := m.detect(context.Background(), config.Defaults())
-	if want := []string{"qwen3-8b", "llama3.2:3b", "coder-7b", "vision-2b"}; !slices.Equal(d.Models, want) {
+	// llama.cpp's models come first: it is the default engine.
+	if want := []string{"coder-7b", "vision-2b", "qwen3-8b", "llama3.2:3b"}; !slices.Equal(d.Models, want) {
 		t.Fatalf("models %v, want %v", d.Models, want)
+	}
+	if names := []string{d.Engines[0].Name, d.Engines[1].Name, d.Engines[2].Name}; !slices.Equal(names, []string{"llamacpp", "lmstudio", "ollama"}) {
+		t.Fatalf("engine order %v", names)
+	}
+	if lc := d.Engines[0]; !lc.Found || lc.Running || lc.URL != "" {
+		t.Fatalf("llama.cpp without a running server: %+v", lc)
 	}
 	if d.GPU != "NVIDIA Test GPU, 24576 MiB" || !slices.Equal(d.Agents, []string{"claude", "aider"}) {
 		t.Fatalf("gpu %q agents %v", d.GPU, d.Agents)
@@ -152,12 +159,63 @@ func TestInitScripted(t *testing.T) {
 		s.TLSCert != filepath.Join(home, ".config", "cerberus", "tls", "desk.tail1234.ts.net.crt") {
 		t.Fatalf("server %+v", s)
 	}
-	if cfg.Engines.DefaultModel != "llama3.2:3b" || cfg.Notify.NtfyURL != "https://ntfy.sh/mytopic" ||
+	if !cfg.Engines.Ollama.Enabled || cfg.Engines.LlamaCpp.URL != "" {
+		t.Fatalf("Ollama runs: turned on; no llama-server runs: no URL; got %+v", cfg.Engines)
+	}
+	if cfg.Engines.DefaultModel != "vision-2b" || cfg.Notify.NtfyURL != "https://ntfy.sh/mytopic" ||
 		cfg.Tariff.HouseholdKWhMonth != 250 || len(cfg.Notify.Command) != 3 {
 		t.Fatalf("config %+v %+v %+v", cfg.Engines, cfg.Notify, cfg.Tariff)
 	}
 	if _, err := os.Stat(cfg.Server.TLSCert); err == nil {
 		t.Fatal("init must not create a certificate")
+	}
+}
+
+// A llama-server already running on its default port (router mode) is
+// found first: init saves its URL and its models lead the list.
+func TestInitFindsLlamaServer(t *testing.T) {
+	m, home, _ := fixtureMachine(t)
+	ollama := m.httpGet
+	var asked []string
+	m.httpGet = func(ctx context.Context, url string) ([]byte, error) {
+		asked = append(asked, url)
+		switch url {
+		case "http://127.0.0.1:8080/health":
+			return []byte(`{"status":"ok"}`), nil
+		case "http://127.0.0.1:8080/models":
+			return []byte(`{"data":[{"id":"qwen3-30b-a3b","status":{"value":"unloaded"}},{"id":"gemma-3-12b","status":{"value":"loaded"}}]}`), nil
+		}
+		return ollama(ctx, url)
+	}
+	d := m.detect(context.Background(), config.Defaults())
+	lc := d.Engines[0]
+	if lc.Name != "llamacpp" || !lc.Running || lc.URL != "http://127.0.0.1:8080" || !slices.Equal(lc.Models, []string{"qwen3-30b-a3b", "gemma-3-12b"}) {
+		t.Fatalf("llama.cpp %+v (asked %v)", lc, asked)
+	}
+	if d.Models[0] != "qwen3-30b-a3b" {
+		t.Fatalf("models %v", d.Models)
+	}
+	var out, errb bytes.Buffer
+	if code := runInit([]string{"--yes"}, strings.NewReader(""), &out, &errb, m); code != 0 {
+		t.Fatalf("init %d: %s", code, errb.String())
+	}
+	cfg, err := config.Load(filepath.Join(home, ".config", "cerberus", "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Engines.LlamaCpp.URL != "http://127.0.0.1:8080" || cfg.Engines.DefaultModel != "qwen3-30b-a3b" {
+		t.Fatalf("engines %+v", cfg.Engines)
+	}
+
+	// Something else on port 8080 (no llama-server health answer) is not taken.
+	m.httpGet = func(ctx context.Context, url string) ([]byte, error) {
+		if strings.HasPrefix(url, "http://127.0.0.1:8080/") {
+			return []byte(`<html>hello</html>`), nil
+		}
+		return ollama(ctx, url)
+	}
+	if lc := m.detect(context.Background(), config.Defaults()).Engines[0]; lc.URL != "" {
+		t.Fatalf("not a llama-server: %+v", lc)
 	}
 }
 
@@ -172,12 +230,12 @@ func TestInitYesJSON(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
 		t.Fatalf("json: %v\n%s", err, out.String())
 	}
-	if !res.Created || res.Answers.Model != "qwen3-8b" || res.Answers.Phone != "none" || *installs != 0 ||
+	if !res.Created || res.Answers.Model != "coder-7b" || res.Answers.Phone != "none" || *installs != 0 ||
 		!strings.HasPrefix(res.PairURL, "http://127.0.0.1:7340/?token=") || len(res.Doctor.Checks) == 0 {
 		t.Fatalf("result %+v", res)
 	}
 	cfg, err := config.Load(filepath.Join(home, ".config", "cerberus", "config.json"))
-	if err != nil || !cfg.Server.InitDone || len(cfg.Server.ExtraListen) != 0 || cfg.Engines.DefaultModel != "qwen3-8b" {
+	if err != nil || !cfg.Server.InitDone || len(cfg.Server.ExtraListen) != 0 || cfg.Engines.DefaultModel != "coder-7b" {
 		t.Fatalf("config %v %+v", err, cfg.Server)
 	}
 	// A second run keeps the token and changes nothing it was not asked.

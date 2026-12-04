@@ -12,9 +12,10 @@ Files:
 | `Containerfile` | The image: a Go build stage, then the runtime. |
 | `packaging/container/entrypoint.sh` | First-start config, settings from the environment, the first admin account. |
 | `packaging/container/cerberus.container` | Quadlet unit: systemd runs the container (recommended). |
-| `packaging/container/cerberus.network` | Quadlet network shared with Ollama. |
-| `packaging/container/cerberus-ollama.container` | Optional Quadlet unit: Ollama next to Cerberus, with the GPU. |
-| `packaging/container/compose.yaml` | The same pair for `podman compose` / `docker compose`. |
+| `packaging/container/cerberus.network` | Quadlet network shared with the model server. |
+| `packaging/container/cerberus-llama.container` | Quadlet unit: llama.cpp's `llama-server` next to Cerberus (router mode), with the GPU. |
+| `packaging/container/cerberus-ollama.container` | Optional Quadlet unit: Ollama, an extra, next to Cerberus. |
+| `packaging/container/compose.yaml` | Cerberus and llama-server for `podman compose` / `docker compose`. |
 
 ## Build
 
@@ -39,11 +40,11 @@ podman rm -f cerberus
 Rootless, for your user:
 
 ```
-mkdir -p ~/.config/containers/systemd
+mkdir -p ~/.config/containers/systemd ~/models/gguf ~/models/hf
 cp packaging/container/cerberus.container packaging/container/cerberus.network \
-   packaging/container/cerberus-ollama.container ~/.config/containers/systemd/
+   packaging/container/cerberus-llama.container ~/.config/containers/systemd/
 systemctl --user daemon-reload
-systemctl --user start cerberus-ollama cerberus
+systemctl --user start cerberus-llama cerberus
 loginctl enable-linger $USER     # keep running after you log out
 ```
 
@@ -78,7 +79,7 @@ container first for a consistent copy).
 ## Settings from the environment
 
 The entrypoint writes a config on the first start (`cerberus init --yes`) with
-container defaults: LM Studio and llama.cpp off, no systemd slice,
+container defaults: LM Studio off, no systemd slice,
 `server.local_no_auth` off, `repo_roots` = `/repos`, `sandbox.default` =
 `bwrap`, `server.preview_ports` = `7350-7369`. Change them later in Settings or with
 `podman exec cerberus cerberus config set …`; they stay changed.
@@ -89,7 +90,8 @@ These variables are applied on every start:
 |---|---|---|
 | `CERBERUS_LISTEN` | `server.listen` inside the container | `0.0.0.0:7340` |
 | `CERBERUS_PUBLIC_URL` | `server.public_url` (links in notifications) | unset |
-| `CERBERUS_OLLAMA_URL` | `engines.ollama.url` | unset (the config's value) |
+| `CERBERUS_LLAMACPP_URL` | `engines.llamacpp.url` (and llama.cpp on) | unset; the units set `http://cerberus-llama:8080` |
+| `CERBERUS_OLLAMA_URL` | `engines.ollama.url` (and Ollama on), an extra | unset (the config's value) |
 
 ## User accounts
 
@@ -109,19 +111,44 @@ or Settings, then Users. See [USERS.md](USERS.md).
 
 ## Models
 
-- **Ollama in its own container (default in the units):**
-  `cerberus-ollama.container` joins the private `cerberus` network, publishes
-  no port, and Cerberus reaches it as `http://cerberus-ollama:11434`. For an
-  NVIDIA GPU, install `nvidia-container-toolkit` and generate the CDI spec once
-  (`sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`); without a GPU
-  remove `AddDevice=` and it runs on the CPU. Pull models with
-  `podman exec cerberus cerberus pull qwen3:8b`.
-- **Ollama already on the host:** an Ollama on the host's 127.0.0.1 is not
-  reachable from a container by default. `Network=pasta:--map-host-loopback,169.254.1.2`
-  with `CERBERUS_OLLAMA_URL=http://host.containers.internal:11434` maps it in.
+- **llama.cpp in its own container (default in the units):**
+  `cerberus-llama.container` runs `llama-server` in router mode
+  (`--models-dir /models/gguf`) on the private `cerberus` network, publishes no
+  port, and Cerberus reaches it as `http://cerberus-llama:8080`
+  (`CERBERUS_LLAMACPP_URL`). Cerberus lists its models with their state, and
+  loads and unloads them through it (`POST /models/load`, `/models/unload`).
+  The image `ghcr.io/ggml-org/llama.cpp:server-vulkan` uses the GPU through
+  `/dev/dri` (AMD, Intel, NVIDIA through Mesa); `:server` is the CPU-only
+  image (drop `AddDevice=` and `-ngl all`), `:server-cuda` the NVIDIA one
+  (install `nvidia-container-toolkit`, generate the CDI spec once with
+  `sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`, and use
+  `AddDevice=nvidia.com/gpu=all`).
+- **Adding models.** The router lists `~/models/gguf` on the host: one `.gguf`
+  file (or a link to one) per model, or one folder per model with its files
+  (the parts of a split model, or the model and its `mmproj*.gguf` for image
+  input). Models › Get models (or `podman exec cerberus cerberus pull
+  unsloth/Qwen3-8B-GGUF:Q4_K_M`) saves into `~/models/hf/<owner>/<repo>/`.
+  With rootless podman the container's `cerberus` user may write there only
+  with `UserNS=keep-id:uid=1000,gid=1000` in `cerberus.container` (as for
+  `/repos` below; on an existing install that changes who owns the
+  `cerberus-data` files), or after `podman unshare chown 1000:1000 ~/models/hf`.
+  The router reads its folder when it starts and only one level deep, so link
+  a download in and restart it:
+  ```
+  ln -s ../hf/unsloth/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf ~/models/gguf/qwen3-8b.gguf
+  systemctl --user restart cerberus-llama
+  ```
+- **llama-server already on the host:** a server on the host's 127.0.0.1 is
+  not reachable from a container by default.
+  `Network=pasta:--map-host-loopback,169.254.1.2` with
+  `CERBERUS_LLAMACPP_URL=http://host.containers.internal:8080` maps it in.
   That maps every port on the host's loopback, and agents inside the container
   can reach them too, so use it only when nothing on the host's 127.0.0.1
   trusts local callers (for example a host Cerberus with `local_no_auth` on).
+- **Ollama (an extra):** `cerberus-ollama.container` joins the same network;
+  set `CERBERUS_OLLAMA_URL=http://cerberus-ollama:11434` in
+  `cerberus.container` (it also turns Ollama on) and start both. Pull its
+  models with `podman exec cerberus cerberus pull ollama:qwen3:8b`.
 - **Cloud providers:** add them in Settings as on a host.
 
 ## Repositories
@@ -166,8 +193,9 @@ the published port, so it says so instead of failing.
 
 ## What differs from a host install
 
-- No desktop notifications, LM Studio, llama.cpp or GPU monitoring inside the
-  container (Monitor shows the container's view).
+- No desktop notifications, LM Studio or GPU monitoring inside the container
+  (Monitor shows the container's view), and no `llama-server` in the image:
+  llama.cpp runs beside it (`cerberus-llama.container`).
 - No systemd slice per session: the container's own limits apply
   (`podman run --memory`, or `MemoryMax=` under `[Service]` in the unit).
 - Only the built-in agent is installed. To add Claude Code or others, build

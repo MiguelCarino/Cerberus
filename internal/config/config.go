@@ -134,8 +134,17 @@ type EnginesConfig struct {
 	VRAMReserveMiB int `json:"vram_reserve_mib"`
 }
 
+// LlamaCppConfig is llama.cpp, the default engine. Cerberus either uses a
+// llama-server that is already running (URL: router mode with --models-dir,
+// or one model) or starts one llama-server per model itself (Binary).
 type LlamaCppConfig struct {
-	Enabled   bool     `json:"enabled"`    // default true (no-op when Binary missing)
+	Enabled bool `json:"enabled"` // default true (no-op when Binary missing and URL empty)
+	// URL is a llama-server that is already running, e.g.
+	// http://127.0.0.1:8080 (its default port). When set, Cerberus lists,
+	// loads and unloads that server's models (router mode: /models,
+	// /models/load, /models/unload) and starts no llama-server of its own;
+	// Binary, Ctx, Parallel, Args and PortBase then do not apply.
+	URL       string   `json:"url"`
 	Binary    string   `json:"binary"`     // default "llama-server"
 	ModelDirs []string `json:"model_dirs"` // scanned for *.gguf
 	Ctx       int      `json:"ctx"`        // default 32768
@@ -159,8 +168,11 @@ type LMStudioConfig struct {
 	Unit string `json:"unit"`
 }
 
+// OllamaConfig is Ollama, an optional extra engine (llama.cpp is the
+// default). It is off in a new config; `cerberus init` turns it on when it
+// finds Ollama running, and a config that names it keeps it (Load).
 type OllamaConfig struct {
-	Enabled bool   `json:"enabled"` // default true (no-op when unreachable)
+	Enabled bool   `json:"enabled"` // default false (no-op when unreachable)
 	URL     string `json:"url"`     // default "http://127.0.0.1:11434"
 }
 
@@ -317,7 +329,7 @@ func Defaults() *Config {
 			LlamaCpp: LlamaCppConfig{Enabled: true, Binary: "llama-server", Ctx: 32768, Parallel: 4, PortBase: 39200,
 				ModelDirs: []string{filepath.Join(home, "models")}},
 			LMStudio: LMStudioConfig{Enabled: true, Binary: "lms", BaseURL: "http://127.0.0.1:1234/v1", Ctx: 32768},
-			Ollama:   OllamaConfig{Enabled: true, URL: "http://127.0.0.1:11434"},
+			Ollama:   OllamaConfig{Enabled: false, URL: "http://127.0.0.1:11434"},
 		},
 		DefaultAgent: "cerberus",
 		Agent: AgentConfig{Approve: "ask", MaxSteps: 60, CommandTimeoutS: 120,
@@ -459,6 +471,11 @@ func Load(path string) (*Config, error) {
 		if !hasInitDone(raw) {
 			c.Server.InitDone = true
 		}
+		// Migration (llama.cpp first): Ollama used to be on by default. A
+		// config that names it without saying whether it is on keeps it on.
+		if keepsOllama(raw) {
+			c.Engines.Ollama.Enabled = true
+		}
 	}
 	if c.Server.Token == "" || errors.Is(err, fs.ErrNotExist) {
 		if c.Server.Token == "" {
@@ -520,7 +537,7 @@ func NewToken() string {
 }
 
 // Parse reads config file contents the way Load does (defaults first, then
-// the file, then the init_done migration) without touching the file: no
+// the file, then the init_done and Ollama migrations) without touching the file: no
 // token is created and nothing is saved. The result's path is path.
 func Parse(path string, raw []byte) (*Config, error) {
 	c := Defaults()
@@ -531,7 +548,39 @@ func Parse(path string, raw []byte) (*Config, error) {
 	if !hasInitDone(raw) {
 		c.Server.InitDone = true
 	}
+	if keepsOllama(raw) {
+		c.Engines.Ollama.Enabled = true
+	}
 	return c, nil
+}
+
+// keepsOllama reports whether raw names Ollama (an engines.ollama block or
+// a models[] entry with backend "ollama") without engines.ollama.enabled:
+// such a config was written while Ollama was on by default.
+func keepsOllama(raw []byte) bool {
+	var probe struct {
+		Engines struct {
+			Ollama map[string]json.RawMessage `json:"ollama"`
+		} `json:"engines"`
+		Models []struct {
+			Backend string `json:"backend"`
+		} `json:"models"`
+	}
+	if json.Unmarshal(raw, &probe) != nil {
+		return false
+	}
+	if _, set := probe.Engines.Ollama["enabled"]; set {
+		return false
+	}
+	if probe.Engines.Ollama != nil {
+		return true
+	}
+	for _, m := range probe.Models {
+		if m.Backend == "ollama" {
+			return true
+		}
+	}
+	return false
 }
 
 // HasInitDone reports whether config file contents set server.init_done

@@ -95,7 +95,7 @@
       <article class="part">
         <div class="part-num">1</div>
         <h3>Models</h3>
-        <p>Cerberus runs local LLMs through the engines you already have: llama.cpp (<code>llama-server</code>), LM Studio and Ollama. It never ships an inference engine of its own.</p>
+        <p>Cerberus runs local LLMs through llama.cpp&#39;s <code>llama-server</code>: one you already run (router mode included), or one it starts per model. LM Studio and Ollama work too, as extras. It never ships an inference engine of its own.</p>
         <ul>
           <li>Loads a model on the first request and unloads it when it goes idle.</li>
           <li>Makes room in VRAM before a load, so two models never fight over the card.</li>
@@ -316,7 +316,7 @@
       <div class="extra"><h3>Drop files</h3><p>Drop, paste or pick files (the camera too, on a phone) and they land in the agent&#39;s <code>inbox/</code>. Other Carino pages can hand files over.</p></div>
       <div class="extra"><h3>One bell</h3><p>Finished, failed and waiting sessions land in the bell, and on your phone through ntfy or the desktop notifier.</p></div>
       <div class="extra"><h3>Replay</h3><p>Each agent run is recorded. Scrub back through the terminal to see what it did and when.</p></div>
-      <div class="extra"><h3>Get models</h3><p>Pull from LM Studio, Ollama or a Hugging Face GGUF link, with resume, checksums and a disk check. Downloading never loads a model.</p></div>
+      <div class="extra"><h3>Get models</h3><p>Fetch a GGUF from Hugging Face the way <code>llama-server -hf</code> names it (<code>owner/repo:Q4_K_M</code>) or by its link, with resume, checksums and a disk check. Ollama and LM Studio names work too. Downloading never loads a model.</p></div>
       <div class="extra"><h3>Setup snapshots</h3><p>Each agent run records its agent and version, model and quantization, so <code>cerberus sessions setup A B</code> shows what differed between two runs.</p></div>
       <div class="extra"><h3>Install as an app</h3><p>Over HTTPS (your tailnet, for example) the UI installs on a phone home screen and opens offline.</p></div>
       <div class="extra"><h3>Every option explained</h3><p>Settings shows each option with its help, checks it before saving and says when a restart is needed. <code>cerberus config</code> does the same in a terminal.</p></div>
@@ -373,7 +373,7 @@
     <div class="lp-head">
       <div class="lp-kicker">10 · Install</div>
       <h2 id="h-install">Build it, answer six questions, start it.</h2>
-      <p class="lp-sub">Needs Go 1.26 or newer to build, plus <code>git</code> and <code>bash</code> for sessions. Optional: <code>llama-server</code>, LM Studio, Ollama, and <code>nvidia-smi</code> or the amdgpu driver for GPU readings.</p>
+      <p class="lp-sub">Needs Go 1.26 or newer to build, plus <code>git</code> and <code>bash</code> for sessions. Optional: llama.cpp&#39;s <code>llama-server</code> (<code>sudo dnf install llama-cpp</code>, <code>brew install llama.cpp</code>), LM Studio or Ollama as extras, and <code>nvidia-smi</code> or the amdgpu driver for GPU readings.</p>
     </div>
 
     <div class="tabbar os-tabs" role="tablist" aria-label="Operating system">
@@ -475,10 +475,10 @@
 <!-- Feature dialogs (Product: features, docs, technical). -->
 <div class="modal-scrim" id="dlgModels" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="dlgModelsT">
-    <div class="modal-head"><div><div class="modal-title" id="dlgModelsT">Models</div><div class="modal-sub">llama.cpp · LM Studio · Ollama</div></div><button type="button" class="modal-x" data-close aria-label="Close">✕</button></div>
+    <div class="modal-head"><div><div class="modal-title" id="dlgModelsT">Models</div><div class="modal-sub">llama.cpp, plus LM Studio and Ollama</div></div><button type="button" class="modal-x" data-close aria-label="Close">✕</button></div>
     <div class="modal-body">
       <ul class="dlg-list">
-        <li>Supervises <code>llama-server</code>, <code>lms</code> and Ollama; vLLM is planned. It starts and stops them, it does not replace them.</li>
+        <li>Runs models through llama.cpp&#39;s <code>llama-server</code>: one already running (router mode loads and unloads its models on request), or one it starts per model. <code>lms</code> and Ollama work as extras. It starts and stops them, it does not replace them.</li>
         <li>On-demand loading with an idle timeout per engine, and a default model that <code>default</code> resolves to.</li>
         <li>A resource guard and queue: sessions and loads wait when memory or VRAM is short.</li>
         <li>Usage per request: time to first token, tokens per second, energy, and cost when you set prices.</li>

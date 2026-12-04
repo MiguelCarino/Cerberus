@@ -45,6 +45,7 @@ func newEnv(t *testing.T, mod func(*Options)) *env {
 	cfg := config.Defaults()
 	e := &env{t: t, cfg: cfg, models: filepath.Join(home, "models"), free: 1 << 50, ch: make(chan Item, 4096)}
 	cfg.Engines.LlamaCpp.ModelDirs = []string{e.models}
+	cfg.Engines.Ollama.Enabled = true // an extra, off in a new config; on for its tests
 	opt := Options{
 		Config:    func() *config.Config { return cfg },
 		OnChange:  func(it Item) { e.ch <- it },
@@ -89,6 +90,8 @@ type hfFake struct {
 	sha      string // advertised
 	redirect string // where /resolve/ points (default the CDN)
 	slow     bool   // stream the first 64 KiB, then hang until the client leaves
+	tree     string // the repo's file list (/api/models/<owner>/<repo>/tree/main)
+	treeURL  string // the last file-list request, with its query
 	mu       sync.Mutex
 	ranges   []string
 	hosts    []string
@@ -99,6 +102,15 @@ func (f *hfFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.hosts = append(f.hosts, r.Host)
 	f.mu.Unlock()
 	switch {
+	case strings.HasPrefix(r.URL.Path, "/api/models/"):
+		f.mu.Lock()
+		f.treeURL = r.URL.RequestURI()
+		f.mu.Unlock()
+		if f.tree == "" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(f.tree))
 	case strings.Contains(r.URL.Path, "/resolve/"):
 		to := f.redirect
 		if to == "" {
@@ -499,14 +511,31 @@ func TestValidationAndGuess(t *testing.T) {
 		t.Fatal(err)
 	}
 	if r := e.m.guessEngine(Request{Ref: "llama3.2"}); r.Engine != EngineOllama {
-		t.Fatalf("guess without lms: %+v", r)
+		t.Fatalf("guess without lms, Ollama on: %+v", r)
+	}
+	e.cfg.Engines.Ollama.Enabled = false
+	if r := e.m.guessEngine(Request{Ref: "llama3.2"}); r.Engine != EngineLlamaCpp {
+		t.Fatalf("guess without lms or Ollama: %+v", r)
+	}
+	e.cfg.Engines.LlamaCpp.ModelDirs = []string{e.models}
+	if _, err := e.m.Add(Request{Ref: "llama3.2"}); !errors.Is(err, ErrBadRef) || !strings.Contains(err.Error(), "owner/repo:Q4_K_M") {
+		t.Fatalf("a bare name for llama.cpp: %v", err)
+	}
+	if r := e.m.guessEngine(Request{Ref: "Qwen/Qwen3-8B-GGUF:Q8_0"}); r.Engine != EngineLlamaCpp {
+		t.Fatalf("owner/repo:quant: %+v", r)
 	}
 	for in, want := range map[string]Request{
-		"lms:qwen/qwen3-8b":      {Engine: EngineLMStudio, Ref: "qwen/qwen3-8b"},
-		"lmstudio: gemma":        {Engine: EngineLMStudio, Ref: "gemma"},
-		"ollama:llama3.2":        {Engine: EngineOllama, Ref: "llama3.2"},
-		"http://huggingface.co/": {Engine: EngineLlamaCpp, Ref: "http://huggingface.co/"},
-		"llama3.2":               {Ref: "llama3.2"},
+		"lms:qwen/qwen3-8b":               {Engine: EngineLMStudio, Ref: "qwen/qwen3-8b"},
+		"lmstudio: gemma":                 {Engine: EngineLMStudio, Ref: "gemma"},
+		"ollama:llama3.2":                 {Engine: EngineOllama, Ref: "llama3.2"},
+		"http://huggingface.co/":          {Engine: EngineLlamaCpp, Ref: "http://huggingface.co/"},
+		"llama3.2":                        {Ref: "llama3.2"},
+		"qwen3:8b":                        {Ref: "qwen3:8b"},
+		"Qwen/Qwen3-8B-GGUF":              {Engine: EngineLlamaCpp, Ref: "Qwen/Qwen3-8B-GGUF"},
+		"unsloth/gemma-3-4b-it-GGUF:Q8_0": {Engine: EngineLlamaCpp, Ref: "unsloth/gemma-3-4b-it-GGUF:Q8_0"},
+		"hf: a/b:Q4_0":                    {Engine: EngineLlamaCpp, Ref: "a/b:Q4_0"},
+		"hf:a/b/resolve/main/m.gguf":      {Engine: EngineLlamaCpp, Ref: "https://huggingface.co/a/b/resolve/main/m.gguf"},
+		"llamacpp:https://hf.co/x.gguf":   {Engine: EngineLlamaCpp, Ref: "https://hf.co/x.gguf"},
 	} {
 		if got := ParseRef(in); got != want {
 			t.Errorf("ParseRef(%q) = %+v", in, got)

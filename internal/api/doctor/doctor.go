@@ -32,6 +32,7 @@ import (
 
 	"carino.systems/cerberus/internal/audit"
 	"carino.systems/cerberus/internal/config"
+	"carino.systems/cerberus/internal/engine"
 	"carino.systems/cerberus/internal/sandbox"
 	"carino.systems/cerberus/internal/users"
 )
@@ -740,15 +741,39 @@ func raplCheck(e Env) Check {
 	return warn(id, name, p+" is root-only; CPU watts are estimated", "cerberus rapl-setup")
 }
 
+// llamaCppInstall is how to get llama.cpp, the default engine, on each OS.
+func llamaCppInstall(goos string) string {
+	switch goos {
+	case "darwin":
+		return "brew install llama.cpp"
+	case "windows":
+		return "the llama-*-bin-win-*.zip from github.com/ggml-org/llama.cpp/releases"
+	}
+	return "sudo dnf install llama-cpp (Fedora), or your distribution's llama.cpp package"
+}
+
 func enginesCheck(ctx context.Context, e Env) Check {
 	const id, name = "engines", "Model engines"
 	en := e.Cfg.Engines
-	var have, notes []string
+	var have, notes, hints []string
+	// llama.cpp first: the default engine.
 	if en.LlamaCpp.Enabled {
-		if _, err := e.LookPath(orDefault(en.LlamaCpp.Binary, "llama-server")); err == nil {
-			have = append(have, "llama.cpp")
-		} else {
-			notes = append(notes, "llama-server not on PATH")
+		url := strings.TrimSuffix(strings.TrimRight(en.LlamaCpp.URL, "/"), "/v1")
+		switch {
+		case url != "" && e.Reachable(ctx, url+"/health") == nil:
+			have = append(have, "llama.cpp (llama-server at "+url+")")
+		case url != "":
+			notes = append(notes, "llama-server at "+url+" not reachable")
+			hints = append(hints, "start llama-server at "+url+" (llama-server --models-dir ~/models --port 8080), or clear engines.llamacpp.url")
+		default:
+			if _, err := e.LookPath(orDefault(en.LlamaCpp.Binary, "llama-server")); err == nil {
+				have = append(have, "llama.cpp")
+			} else {
+				notes = append(notes, "llama-server not on PATH")
+				if e.Reachable(ctx, engine.DefaultLlamaServerURL+"/health") == nil {
+					hints = append(hints, "a llama-server answers at "+engine.DefaultLlamaServerURL+": cerberus config set engines.llamacpp.url "+engine.DefaultLlamaServerURL)
+				}
+			}
 		}
 	}
 	if en.LMStudio.Enabled {
@@ -765,11 +790,16 @@ func enginesCheck(ctx context.Context, e Env) Check {
 			notes = append(notes, "LM Studio not installed")
 		}
 	}
-	if en.Ollama.Enabled && en.Ollama.URL != "" {
-		if err := e.Reachable(ctx, strings.TrimRight(en.Ollama.URL, "/")+"/api/version"); err == nil {
+	if en.Ollama.URL != "" {
+		up := e.Reachable(ctx, strings.TrimRight(en.Ollama.URL, "/")+"/api/version") == nil
+		switch {
+		case en.Ollama.Enabled && up:
 			have = append(have, "Ollama")
-		} else {
+		case en.Ollama.Enabled:
 			notes = append(notes, "Ollama not reachable")
+		case up:
+			// Ollama is an extra, off unless turned on: say so when it runs.
+			hints = append(hints, "Ollama runs at "+en.Ollama.URL+" but is off: cerberus config set engines.ollama.enabled true")
 		}
 	}
 	providers := 0
@@ -788,7 +818,11 @@ func enginesCheck(ctx context.Context, e Env) Check {
 		if providers > 0 {
 			detail += fmt.Sprintf("; %d API provider(s) configured", providers)
 		}
-		return warn(id, name, detail, "install llama.cpp (llama-server), LM Studio or Ollama, or add a provider")
+		fix := "install llama.cpp: " + llamaCppInstall(e.GOOS) + "; then put .gguf models in ~/models (or Models › Get models), or add a provider"
+		if len(hints) > 0 {
+			fix = strings.Join(hints, "; ") + "; or " + fix
+		}
+		return warn(id, name, detail, fix)
 	}
 	detail := strings.Join(have, ", ")
 	if providers > 0 {

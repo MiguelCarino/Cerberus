@@ -51,7 +51,7 @@ Notes for keeping it current:
   "dir": "Cerberus",
   "name": "Carino Cerberus",
   "type": "product",
-  "desc": "A self-hosted LLM runtime: runs local models on demand through llama.cpp, LM Studio or Ollama, serves one OpenAI-compatible gateway to local and cloud models, and runs coding agents in their own git worktrees that you steer from a phone. Linux first.",
+  "desc": "A self-hosted LLM runtime: runs local models on demand through llama.cpp (LM Studio and Ollama as extras), serves one OpenAI-compatible gateway to local and cloud models, and runs coding agents in their own git worktrees that you steer from a phone. Linux first.",
   "line": "Your own LLMs and coding agents, steered from your phone.",
   "software": "Linux (macOS and Windows builds)"
 }
@@ -71,7 +71,7 @@ The hub already shows Cerberus as a "Coming soon" product panel (`index.html`, w
   "desc": "Run LLMs on your own hardware: local models on demand, one OpenAI-compatible API for your apps, and coding agents you steer from your phone.",
   "cta": "Learn more ↗",
   "tags": ["systems"],
-  "keywords": "llm ai self-hosted local models gateway openai api agents coding worktree llama.cpp ollama lm studio energy phone"
+  "keywords": "llm ai self-hosted local models gateway openai api agents coding worktree llama.cpp llama-server gguf energy phone"
 }
 ```
 
@@ -82,8 +82,9 @@ the four locales in the hub's `i18n.js`. Cerberus is in the hub's CORE product s
 ## Retaking the screenshots
 
 The app screenshots come from a throwaway daemon, never the installed one: a temp `HOME`/`XDG_*`,
-`127.0.0.1:7381`, LM Studio and llama.cpp disabled, Ollama pointed at a small fake server that serves
-one model and scripted replies (a tool call, then a summary), `guard.systemd_slice` empty so no D-Bus
+`127.0.0.1:7381`, LM Studio and Ollama disabled, `engines.llamacpp.url` pointed at a small fake
+llama-server that serves one model and scripted replies (the 2026-11-03 set used a fake Ollama the
+same way) (a tool call, then a summary), `guard.systemd_slice` empty so no D-Bus
 noise reaches the terminals, and two agent profiles that run a demo script printing a believable run
 (one stops at a question so it shows as waiting). Scratch sessions and a chat in the home folder keep
 temporary paths off the pictures (the chat header shows paths under home as `~`). No model is loaded.

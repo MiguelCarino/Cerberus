@@ -131,7 +131,10 @@ func init() {
 		"GPU memory kept free for the desktop and memory watchdogs when a model loads. 0 picks it for you: with railguard, the room below its VRAM line plus 768 MiB; else 1024 MiB or 4% of the card, whichever is more. -1 turns it off.",
 		unit("MiB"), atLeast(-1))
 	d(g, "engines.llamacpp.enabled", "llama.cpp on",
-		"Run local GGUF models with llama-server. Harmless when it is not installed.", basic, restart)
+		"Run local GGUF models with llama.cpp's llama-server, the default engine. Harmless when it is not installed.", basic, restart)
+	d(g, "engines.llamacpp.url", "llama-server URL",
+		"A llama-server that is already running, such as http://127.0.0.1:8080 (router mode with --models-dir, or one model). Cerberus then uses its models and starts no llama-server of its own. Empty: Cerberus starts llama-server itself for the .gguf files in the folders below.",
+		basic, restart, urlFmt)
 	d(g, "engines.llamacpp.binary", "llama-server program", "The llama-server program to start.", restart, isPath)
 	d(g, "engines.llamacpp.model_dirs", "GGUF folders", "Folders scanned for .gguf model files.", restart)
 	d(g, "engines.llamacpp.model_dirs[]", "Folder", "A folder holding .gguf files.", mustExist)
@@ -154,7 +157,7 @@ func init() {
 		"Where Cerberus starts LM Studio's daemon on Linux, so it never runs inside Cerberus' own service. auto (or empty) uses lmstudio.service, else a scope in app.slice; none starts it the old way; any other value names a user unit.",
 		restart)
 	d(g, "engines.ollama.enabled", "Ollama on",
-		"Use models from a running Ollama. Harmless when it is not running.", basic, restart)
+		"Also use models from a running Ollama (an extra; llama.cpp is the default engine). Harmless when it is not running.", basic, restart)
 	d(g, "engines.ollama.url", "Ollama URL", "Where Ollama listens.", restart, urlFmt)
 
 	d(g, "models", "Model entries",

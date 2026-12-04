@@ -6,7 +6,10 @@
 # Environment (all optional):
 #   CERBERUS_LISTEN            address inside the container (default 0.0.0.0:7340)
 #   CERBERUS_PUBLIC_URL        server.public_url, the address people use
-#   CERBERUS_OLLAMA_URL        Ollama to use, e.g. http://host.containers.internal:11434
+#   CERBERUS_LLAMACPP_URL      llama-server to use (engines.llamacpp.url), e.g.
+#                              http://cerberus-llama:8080
+#   CERBERUS_OLLAMA_URL        Ollama to use as well, an extra (turns it on), e.g.
+#                              http://cerberus-ollama:11434
 #   CERBERUS_ADMIN_USER        name of the first admin account (only when none exists)
 #   CERBERUS_ADMIN_PASSWORD_FILE  file holding its password
 #                              (default /run/secrets/cerberus_admin_password)
@@ -31,7 +34,6 @@ if [ ! -f "$cfg" ]; then
   # Defaults that fit a container. Changed later from the UI or with
   # "podman exec cerberus cerberus config set …", they stay changed.
   set_cfg engines.lmstudio.enabled false   # LM Studio is a desktop app on the host
-  set_cfg engines.llamacpp.enabled false   # no llama-server in the image
   set_cfg guard.systemd_slice ""            # no systemd user bus in a container
   set_cfg server.local_no_auth false        # every caller shows a key or a sign-in
   set_cfg repo_roots '["/repos"]'           # mount repositories at /repos
@@ -42,7 +44,15 @@ fi
 # Set on every start, so the container's environment is the authority.
 set_cfg server.listen "${CERBERUS_LISTEN:-0.0.0.0:7340}"
 [ -n "${CERBERUS_PUBLIC_URL:-}" ] && set_cfg server.public_url "$CERBERUS_PUBLIC_URL"
-[ -n "${CERBERUS_OLLAMA_URL:-}" ] && set_cfg engines.ollama.url "$CERBERUS_OLLAMA_URL"
+# llama.cpp: no llama-server in the image, so a server beside it (or on the host).
+if [ -n "${CERBERUS_LLAMACPP_URL:-}" ]; then
+  set_cfg engines.llamacpp.enabled true
+  set_cfg engines.llamacpp.url "$CERBERUS_LLAMACPP_URL"
+fi
+if [ -n "${CERBERUS_OLLAMA_URL:-}" ]; then
+  set_cfg engines.ollama.enabled true
+  set_cfg engines.ollama.url "$CERBERUS_OLLAMA_URL"
+fi
 
 # First admin account, only while there is none.
 pwfile="${CERBERUS_ADMIN_PASSWORD_FILE:-/run/secrets/cerberus_admin_password}"

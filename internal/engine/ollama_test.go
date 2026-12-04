@@ -48,6 +48,7 @@ func (f *fakeOllama) handler() http.Handler {
 func testOllama(url string) *ollama {
 	cfg := config.Defaults()
 	cfg.Engines.IdleTTLSec = 600
+	cfg.Engines.Ollama.Enabled = true // an extra: off in a new config
 	cfg.Engines.Ollama.URL = url
 	return newOllama(cfg, quietLog())
 }

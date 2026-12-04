@@ -519,7 +519,9 @@ func llamaCount(ctx context.Context, hc *http.Client, ep engine.Endpoint, fields
 	var tpl struct {
 		Prompt string `json:"prompt"`
 	}
-	in := map[string]json.RawMessage{"messages": fields["messages"]}
+	// "model" picks the model on a router (llama-server --models-dir); a
+	// server with one model ignores it.
+	in := map[string]json.RawMessage{"messages": fields["messages"], "model": mustJSON(ep.Model)}
 	if t, ok := fields["tools"]; ok {
 		in["tools"] = t
 	}
@@ -529,7 +531,7 @@ func llamaCount(ctx context.Context, hc *http.Client, ep engine.Endpoint, fields
 	var tok struct {
 		Tokens []json.RawMessage `json:"tokens"`
 	}
-	if err := post("/tokenize", map[string]any{"content": tpl.Prompt, "add_special": true, "parse_special": true}, &tok); err != nil {
+	if err := post("/tokenize", map[string]any{"model": ep.Model, "content": tpl.Prompt, "add_special": true, "parse_special": true}, &tok); err != nil {
 		return 0, err
 	}
 	return len(tok.Tokens), nil
