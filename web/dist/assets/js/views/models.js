@@ -58,7 +58,7 @@ export function mount(root) {
 
   const renderModels = () => {
     clear(modelsEl);
-    if (!models.length) { modelsEl.append(h('p', { class: 't-sec', text: 'No models found. Configure llama.cpp, LM Studio, Ollama or a provider.' })); return; }
+    if (!models.length) { modelsEl.append(h('p', { class: 't-sec', text: 'No models found. Get a GGUF for llama.cpp with Get models, point Settings at a running llama-server, or add a provider; LM Studio and Ollama work too.' })); return; }
     const sorted = [...models].sort((a, b) => (b.Loaded - a.Loaded) || (b.Local - a.Local) || a.ID.localeCompare(b.ID));
     modelsEl.append(...sorted.map((m) => modelRow(m, agg.get(m.ID), busy.has(m.ID), toggle, remove)));
   };

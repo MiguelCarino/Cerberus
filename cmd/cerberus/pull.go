@@ -26,7 +26,7 @@ func pullCmd(args []string, stdout, stderr io.Writer) int {
 	var engine, sum, cancelID string
 	var detach bool
 	cfg, pos, code := clientCmd("pull", args, stderr, func(fs *flag.FlagSet) {
-		fs.StringVar(&engine, "engine", "", "lmstudio | ollama | llamacpp (default: from the reference)")
+		fs.StringVar(&engine, "engine", "", "llamacpp | lmstudio | ollama (default: from the reference)")
 		fs.StringVar(&sum, "sha256", "", "expected SHA-256 of a GGUF file")
 		fs.BoolVar(&detach, "detach", false, "queue the download and return at once")
 		fs.StringVar(&cancelID, "cancel", "", "cancel the download with this ID instead")
@@ -45,8 +45,9 @@ func pullCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(pos) != 1 {
 		fmt.Fprintln(stderr, `usage: cerberus pull [--engine E] [--sha256 HEX] [--detach] <ref>
-  ref: an Ollama name (ollama:qwen3:8b), an LM Studio query (lms:qwen3-8b),
-       or a Hugging Face https URL of a .gguf file (llama.cpp)`)
+  ref: a Hugging Face GGUF for llama.cpp: owner/repo[:quant] (as llama-server -hf
+       takes it) or the https URL of a .gguf file; or, for the extras, an
+       Ollama name (ollama:qwen3:8b) or an LM Studio query (lms:qwen3-8b)`)
 		return 2
 	}
 	req := downloads.ParseRef(pos[0])

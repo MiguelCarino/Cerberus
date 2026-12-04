@@ -1,0 +1,43 @@
+# Quadlet unit: llama.cpp's llama-server next to Cerberus, the default model
+# server, on the private cerberus network only (no published port).
+# Cerberus reaches it as http://cerberus-llama:8080 (CERBERUS_LLAMACPP_URL in
+# cerberus.container).
+#
+# Router mode: every model in ~/models/gguf is listed; one is loaded when a
+# request names it, and Cerberus unloads it after engines.idle_ttl_sec. That
+# folder holds one .gguf file (or a link to one) per model, or one folder
+# per model with its files (the parts of a split model, or a model and its
+# mmproj*.gguf for image input). Cerberus' Get models saves into
+# ~/models/hf/<owner>/<repo>/; link a download in, then restart this unit
+# (llama-server reads the folder when it starts):
+#   ln -s ../hf/<owner>/<repo>/<file>.gguf ~/models/gguf/<name>.gguf
+#   systemctl --user restart cerberus-llama
+#
+# The image: :server runs on the CPU. For a GPU use :server-vulkan (AMD,
+# Intel, NVIDIA through Mesa; keep AddDevice=/dev/dri) or :server-cuda
+# (NVIDIA: install nvidia-container-toolkit, generate the CDI spec once with
+# sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml, and use
+# AddDevice=nvidia.com/gpu=all). docs/CONTAINER.md explains every line.
+
+[Unit]
+Description=llama.cpp model server for Cerberus
+
+[Container]
+ContainerName=cerberus-llama
+Image=ghcr.io/ggml-org/llama.cpp:server-vulkan
+Network=cerberus.network
+# The models folder on the host (create it first: mkdir -p ~/models/gguf ~/models/hf).
+# All of it is mounted, so links from gguf/ into hf/ resolve.
+Volume=%h/models:/models:ro,z
+AddDevice=/dev/dri
+#   --models-dir   router mode over the models folder
+#   --models-max   models loaded at once (more need more memory)
+#   -ngl all       every layer on the GPU (drop it on :server, the CPU image)
+#   -c / -np       context length and requests served at once, per model
+Exec=--host 0.0.0.0 --port 8080 --models-dir /models/gguf --models-max 1 -ngl all -c 32768 -np 2
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

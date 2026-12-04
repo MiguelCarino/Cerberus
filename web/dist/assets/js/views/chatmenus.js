@@ -23,7 +23,7 @@ export function openModelPicker({ data, current = '', next = '', hasMessages = f
     const render = () => {
       clear(list);
       const groups = modelGroups(models);
-      if (!groups.length) list.append(h('p', { class: 't-sec', text: 'No models found. Configure llama.cpp, LM Studio, Ollama or an API provider in Settings.' }));
+      if (!groups.length) list.append(h('p', { class: 't-sec', text: 'No models found. Set up llama.cpp (a running llama-server, or .gguf files in your models folder) or an API provider in Settings; LM Studio and Ollama work too.' }));
       for (const g of groups) {
         list.append(h('div', { class: 'mp-group', text: g.label }));
         for (const it of g.items) {

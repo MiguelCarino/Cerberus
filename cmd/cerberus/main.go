@@ -231,8 +231,9 @@ Evals (agent work judged against criteria by a judge model):
   eval cancel RUN    stop a run; eval rejudge RUN judges its sessions again (a new judge)
 
 Models and the machine:
-  pull REF           download a model, never load it: an Ollama name, lms:NAME or a
-                       Hugging Face .gguf URL (--engine --sha256 --detach, --cancel ID)
+  pull REF           download a model, never load it: a Hugging Face GGUF for llama.cpp
+                       (owner/repo[:quant] or a .gguf URL), ollama:NAME or lms:NAME
+                       (--engine --sha256 --detach, --cancel ID)
   top                live CPU, memory, GPU, power, cost, processes, sessions (--once)
   energy             energy totals and the electricity bill estimate
   bench              time a model through the gateway on a fixed prompt set

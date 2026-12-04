@@ -144,7 +144,20 @@ func (m *Manager) runLMS(ctx context.Context, j *job) error {
 // suggestGGUF asks Hugging Face for the most downloaded GGUF repos whose
 // name contains the repo's name (at most 3, as "lms <URL>" references).
 func (m *Manager) suggestGGUF(ctx context.Context, ref string) []string {
-	_, name, _ := strings.Cut(ref, "/")
+	var out []string
+	for _, id := range m.ggufRepos(ctx, ref) {
+		out = append(out, "lms https://huggingface.co/"+id)
+	}
+	return out
+}
+
+// ggufRepos asks Hugging Face for the most downloaded GGUF repos whose name
+// contains ref's repo name (at most 3 owner/repo IDs).
+func (m *Manager) ggufRepos(ctx context.Context, ref string) []string {
+	name := ref
+	if _, n, ok := strings.Cut(ref, "/"); ok {
+		name = n
+	}
 	q := url.Values{"search": {name}, "filter": {"gguf"}, "sort": {"downloads"}, "direction": {"-1"}, "limit": {"3"}}
 	u := "https://huggingface.co/api/models?" + q.Encode()
 	if err := m.checkURL(u, false); err != nil {
@@ -174,7 +187,7 @@ func (m *Manager) suggestGGUF(ctx context.Context, ref string) []string {
 	var out []string
 	for _, r := range list {
 		if lmsRepo.MatchString(r.ID) && len(out) < 3 {
-			out = append(out, "lms https://huggingface.co/"+r.ID)
+			out = append(out, r.ID)
 		}
 	}
 	return out

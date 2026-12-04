@@ -8,6 +8,7 @@ import (
 	"hash/fnv"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -269,7 +270,9 @@ func (g *Gateway) probe(ep engine.Endpoint, ew *engineWatch, timeout time.Durati
 	var url string
 	switch ep.Backend {
 	case engine.BackendLlamaCpp:
-		url = root + "/slots"
+		// A router (llama-server --models-dir) answers /slots for the
+		// model named; a server with one model ignores the parameter.
+		url = root + "/slots?model=" + neturl.QueryEscape(ep.Model)
 	case engine.BackendOllama:
 		url = root + "/api/ps"
 	case engine.BackendLMStudio:

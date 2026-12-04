@@ -67,11 +67,14 @@ swept, or that has none, is an error.`},
 the task expand per repo. Lists the repos and asks before starting unless
 --yes.`},
 	"pull": {"pull [flags] REF\n       cerberus pull --cancel ID", `Download a local model through the daemon. It never loads the model.
-REF is an Ollama name (qwen3:8b or ollama:qwen3:8b), an LM Studio name
-(lms:qwen3-8b, fetched with "lms get NAME --yes") or a Hugging Face https
-URL of a .gguf file (saved into the first llama.cpp models folder). A bare
-name goes to LM Studio when lms is installed, else to Ollama. Progress is
-followed until the download ends; Ctrl-C stops following, not the download.`},
+REF is a GGUF model for llama.cpp, saved into the first llama.cpp models
+folder: a Hugging Face repo as llama-server -hf takes it (unsloth/Qwen3-8B-GGUF
+or unsloth/Qwen3-8B-GGUF:Q8_0; Q4_K_M when no quantization is named) or the
+https URL of a .gguf file. The extras take ollama:NAME (Ollama, when it is on)
+and lms:NAME (LM Studio, fetched with "lms get NAME --yes"). A bare name such
+as qwen3 goes to LM Studio when lms is installed, else to Ollama when it is
+on; llama.cpp needs owner/repo. Progress is followed until the download
+ends; Ctrl-C stops following, not the download.`},
 	"prune": {"prune [-config PATH]", `Delete finished sessions older than sessions.retention_days now. It also
 runs daily. Repo worktrees with unaccepted changes are kept.`},
 	"top": {"top [-config PATH] [--once] [--every 2s]", `Live terminal view: CPU, memory, GPU, power, cost, drives, top processes

@@ -35,7 +35,7 @@ printf 'Download complete\n'
 exit 0
 `)
 	e := newEnv(t, func(o *Options) { o.LMSBinary = func() string { return bin } })
-	it, err := e.m.Add(Request{Ref: "qwen/qwen3-8b"}) // no engine: lms exists, so LM Studio
+	it, err := e.m.Add(Request{Ref: "qwen3-8b"}) // a bare name, no engine: lms exists, so LM Studio
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ exit 0
 		t.Fatalf("final %+v", it)
 	}
 	args, _ := os.ReadFile(argsLog)
-	if string(args) != "get\nqwen/qwen3-8b\n--yes\n" {
+	if string(args) != "get\nqwen3-8b\n--yes\n" {
 		t.Fatalf("argv %q", args)
 	}
 }

@@ -174,8 +174,14 @@ func NewManager(cfg *config.Config, mon *gpu.Monitor, log *slog.Logger, opts ...
 		}
 	}
 	var bs []Backend
-	if cfg.Engines.LlamaCpp.Enabled {
-		bs = append(bs, newLlamaCpp(cfg, log))
+	if lc := cfg.Engines.LlamaCpp; lc.Enabled {
+		// llama.cpp, the default engine: a llama-server that already runs
+		// (engines.llamacpp.url), else one Cerberus starts per model.
+		if strings.TrimSpace(lc.URL) != "" {
+			bs = append(bs, newLlamaServer(cfg, log))
+		} else {
+			bs = append(bs, newLlamaCpp(cfg, log))
+		}
 	}
 	if cfg.Engines.LMStudio.Enabled {
 		bs = append(bs, newLMStudio(cfg, log))

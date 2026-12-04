@@ -20,26 +20,31 @@ services:
     volumes:
       - cerberus-data:/var/lib/cerberus
       # - ~/Github:/repos:z
+      - ~/models/hf:/home/cerberus/models:z # Get models saves here (mkdir -p ~/models/gguf ~/models/hf)
     environment:
-      CERBERUS_OLLAMA_URL: http://ollama:11434
+      CERBERUS_LLAMACPP_URL: http://llama:8080
+      # CERBERUS_OLLAMA_URL: http://ollama:11434   # Ollama, an extra (add its service)
       # CERBERUS_PUBLIC_URL: https://cerberus.example.ts.net
       # CERBERUS_ADMIN_USER: admin
     # secrets: [cerberus_admin_password]
     security_opt:
       - label=disable     # the session sandbox (bubblewrap) needs these two
       - unmask=/proc/*
-    depends_on: [ollama]
+    depends_on: [llama]
 
-  ollama:
-    image: docker.io/ollama/ollama:latest
-    container_name: cerberus-ollama
+  # llama.cpp's llama-server in router mode: every model in ~/models/gguf
+  # (a .gguf file or a link to one per model; restart it after adding one).
+  # See packaging/container/cerberus-llama.container for the details.
+  llama:
+    image: ghcr.io/ggml-org/llama.cpp:server-vulkan   # :server for CPU only, :server-cuda for NVIDIA
+    container_name: cerberus-llama
     restart: unless-stopped
+    command: ["--host", "0.0.0.0", "--port", "8080", "--models-dir", "/models/gguf",
+              "--models-max", "1", "-ngl", "all", "-c", "32768", "-np", "2"]
     volumes:
-      - cerberus-ollama:/root/.ollama
-    security_opt: [label=disable]
-    # NVIDIA GPU through CDI (nvidia-container-toolkit); remove for CPU only.
+      - ~/models:/models:ro,z
     devices:
-      - nvidia.com/gpu=all
+      - /dev/dri   # GPU through Vulkan; remove for CPU only
 
 # secrets:
 #   cerberus_admin_password:
@@ -47,4 +52,3 @@ services:
 
 volumes:
   cerberus-data:
-  cerberus-ollama:

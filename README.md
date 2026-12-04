@@ -3,7 +3,9 @@
 Cerberus is Carino Systems' self-hosted LLM runtime. It is one small Go service with three jobs,
 which give it its name:
 
-1. **Models.** It runs local LLMs through llama.cpp (`llama-server`), LM Studio (`lms`) or Ollama.
+1. **Models.** It runs local LLMs through llama.cpp (`llama-server`): one that already runs
+   (router mode included), or one it starts per model. LM Studio (`lms`) and Ollama work too, as
+   extras.
    It loads a model when a request needs it, unloads it when it goes idle, and makes room in VRAM
    first. Every request is recorded with its time to first token, tokens per second and energy.
 2. **Gateway.** It serves one OpenAI-compatible endpoint (`/v1`). Each request goes to a local model
@@ -34,7 +36,7 @@ Linux only.
 
 | | Build | Develop and test | Run |
 |---|---|---|---|
-| **Linux** | Go 1.26+ (or only podman: `make container`) | `make`, a C compiler (`go test -race` needs cgo), Node.js 20+ (`make test-web`), Python 3; for the icons `rsvg-convert` and Pillow | `git` and `bash` for sessions. Optional: an engine (`llama-server` from llama.cpp, or Ollama), `bwrap` for the sandbox, `ffmpeg` and a local Whisper (`whisper-cli`) for voice, `nvidia-smi` (NVIDIA's driver) or the amdgpu driver for GPU readings, a private VPN address for phone access (below) |
+| **Linux** | Go 1.26+ (or only podman: `make container`) | `make`, a C compiler (`go test -race` needs cgo), Node.js 20+ (`make test-web`), Python 3; for the icons `rsvg-convert` and Pillow | `git` and `bash` for sessions. Optional: llama.cpp's `llama-server` (the engine; LM Studio or Ollama as extras), `bwrap` for the sandbox, `ffmpeg` and a local Whisper (`whisper-cli`) for voice, `nvidia-smi` (NVIDIA's driver) or the amdgpu driver for GPU readings, a private VPN address for phone access (below) |
 | **macOS** | Go 1.26+ | the same | `git` and `bash`; an engine, `ffmpeg` and Whisper optional. No sandbox (`bwrap` is Linux only) and no `install-service`: run `cerberus serve` |
 | **Windows** | Go 1.26+ (or cross-built on Linux: `make cross`) | not tried there: `make vet` checks the Windows build from Linux | the gateway and models; no agent sessions yet (no PTY) and no `install-service` |
 
@@ -91,8 +93,8 @@ make container-run                # 127.0.0.1:7340, data in the cerberus-data vo
 podman exec cerberus cerberus url # sign-in link
 ```
 
-For a systemd service with Ollama beside it, use the Quadlet units in `packaging/container/`. See
-[docs/CONTAINER.md](docs/CONTAINER.md).
+For a systemd service with llama.cpp's `llama-server` beside it, use the Quadlet units in
+`packaging/container/`. See [docs/CONTAINER.md](docs/CONTAINER.md).
 
 ## Phone access
 
@@ -142,8 +144,19 @@ can be installed as an app.
 
 ### Models
 
-- **Engines:** llama.cpp (Cerberus starts `llama-server` itself), LM Studio and Ollama. Cerberus
-  never runs inference itself.
+- **Engines:** llama.cpp is the engine. Cerberus uses a `llama-server` that already runs
+  (`engines.llamacpp.url`; `cerberus init` finds one on its default port 8080), or starts one
+  `llama-server` per model itself for the `.gguf` files in `engines.llamacpp.model_dirs`. A server in
+  router mode (`llama-server --models-dir DIR`) lists every model with its state; Cerberus loads and
+  unloads them through it (`POST /models/load`, `/models/unload`). LM Studio and Ollama keep working
+  as extras (Ollama is off until you turn it on, or `init` finds it running). Cerberus never runs
+  inference itself.
+- **Getting llama.cpp:** Fedora `sudo dnf install llama-cpp`, Mac `brew install llama.cpp`, Windows
+  the `llama-*-bin-win-*.zip` from [ggml-org/llama.cpp's releases](https://github.com/ggml-org/llama.cpp/releases).
+  Then either leave it to Cerberus (put `.gguf` files in `~/models`), or run a server:
+  `llama-server --models-dir ~/models` (every model in the folder) or
+  `llama-server -hf unsloth/Qwen3-8B-GGUF:Q4_K_M` (one model straight from Hugging Face), and set
+  `engines.llamacpp.url` to `http://127.0.0.1:8080`.
 - **On demand:** a request for a model that is not loaded loads it. Idle models unload after
   `engines.idle_ttl_sec`. Before a load, idle models are unloaded (least recently used first) to make
   room in VRAM.
@@ -153,11 +166,13 @@ can be installed as an app.
 - **Metrics:** each request records time to first token, tokens per second, tokens and, for local
   models, energy from the GPU's power readings. The **Models** view shows them per model, with 24 h
   and month energy and cost.
-- **Get models:** Models › **Get models** (or `cerberus pull`) downloads an Ollama model, an LM
-  Studio model (`lms get NAME --yes`, which picks the catalogue's best match) or a Hugging Face
-  `.gguf` into the first llama.cpp models folder. GGUF downloads resume, check the SHA-256 when one
-  is given, and are refused when the disk would fill. One download per engine runs at a time; the
-  rest queue. Nothing is ever loaded.
+- **Get models:** Models › **Get models** (or `cerberus pull`) downloads a Hugging Face GGUF into
+  the first llama.cpp models folder: `owner/repo` or `owner/repo:QUANT` as `llama-server -hf` takes
+  it (`Q4_K_M` when none is named), or the link of a `.gguf` file. The extras take an Ollama name
+  (`ollama qwen3:8b`) or an LM Studio name (`lms qwen3-8b`, fetched with `lms get NAME --yes`). GGUF
+  downloads resume, check the SHA-256 when one is given, and are refused when the disk would fill.
+  One download per engine runs at a time; the rest queue. Nothing is ever loaded. A router
+  `llama-server` reads its folder when it starts: restart it to list a new download.
 - **Monitor:** the whole machine. Watts at the wall split into CPU, GPU and the rest; kWh and cost
   today, this month, projected and over 30 days at your marginal tariff tier (CFE Tarifa 1 by
   default, DAC risk included); 1 hour, 7 day and 30 day charts; per-thread CPU, memory, network,
@@ -456,7 +471,7 @@ The fields most people change:
 {
   "server": { "listen": "127.0.0.1:7340", "extra_listen": ["100.64.0.10:7340"], "public_url": "" },
   "engines": { "default_model": "qwen3-coder-30b", "idle_ttl_sec": 600,
-               "llamacpp": { "model_dirs": ["/home/me/models"] } },
+               "llamacpp": { "url": "http://127.0.0.1:8080", "model_dirs": ["/home/me/models"] } },
   "providers": [ { "name": "openrouter", "base_url": "https://openrouter.ai/api/v1",
                    "key_env": "OPENROUTER_API_KEY", "enabled": true } ],
   "repo_roots": ["/home/me/Github"],

@@ -8,9 +8,10 @@ package api
 //	     The profile bundle as a JSON download (cerberus-settings-<date>.json).
 //	     sections defaults to every section, "models" included: the local
 //	     models the engines list, each with the reference that downloads it
-//	     again (an Ollama or LM Studio name, a Hugging Face .gguf link taken
-//	     from the download's source note, or rebuilt from its
-//	     <owner>/<repo>/<file> place), and its models[] entry when there is one.
+//	     again (for llama.cpp a Hugging Face .gguf link taken from the
+//	     download's source note, or rebuilt from its <owner>/<repo>/<file>
+//	     place; an Ollama or LM Studio name for the extras), and its models[]
+//	     entry when there is one.
 //
 //	POST /api/config/import {bundle: <the bundle>, apply: false|true}
 //	     → ImportReply. apply=false only shows what would change; apply=true

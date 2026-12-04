@@ -3,7 +3,8 @@
 # Rootless (your user):  copy cerberus.container and cerberus.network to
 #                        ~/.config/containers/systemd/
 # Rootful (whole host):  /etc/containers/systemd/
-# Then:  systemctl --user daemon-reload && systemctl --user start cerberus
+# With its model server, cerberus-llama.container (llama.cpp), copied too:
+# Then:  systemctl --user daemon-reload && systemctl --user start cerberus-llama cerberus
 # (drop --user for rootful). A rootless service that keeps running after
 # you log out also needs:  loginctl enable-linger $USER
 #
@@ -30,13 +31,19 @@ Volume=cerberus-data:/var/lib/cerberus
 #Volume=%h/Github:/repos:z
 #Environment=CERBERUS_PUBLIC_URL=https://cerberus.example.ts.net
 
-# Models. With cerberus-ollama.container on the same network:
-Environment=CERBERUS_OLLAMA_URL=http://cerberus-ollama:11434
-# Or Ollama on the host. This maps ALL of the host's loopback ports into the
-# container, where agents can reach them too; use it only when nothing else
-# on the host's 127.0.0.1 trusts local callers:
+# Models: llama.cpp. With cerberus-llama.container on the same network:
+Environment=CERBERUS_LLAMACPP_URL=http://cerberus-llama:8080
+# Get models saves Hugging Face downloads here (see cerberus-llama.container;
+# create it first: mkdir -p ~/models/gguf ~/models/hf). Rootless, the
+# container's user writes there after: podman unshare chown 1000:1000 ~/models/hf
+Volume=%h/models/hf:/home/cerberus/models:z
+# Or a llama-server on the host. This maps ALL of the host's loopback ports
+# into the container, where agents can reach them too; use it only when
+# nothing else on the host's 127.0.0.1 trusts local callers:
 #Network=pasta:--map-host-loopback,169.254.1.2
-#Environment=CERBERUS_OLLAMA_URL=http://host.containers.internal:11434
+#Environment=CERBERUS_LLAMACPP_URL=http://host.containers.internal:8080
+# Ollama, an extra, as well or instead (cerberus-ollama.container):
+#Environment=CERBERUS_OLLAMA_URL=http://cerberus-ollama:11434
 
 # First admin account, created once while there are none:
 #   printf '%s' 'a long password' | podman secret create cerberus_admin_password -

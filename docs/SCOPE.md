@@ -22,8 +22,9 @@ cgo, and platform-specific code goes behind build tags, with stubs where a platf
 - **All energy goes to the models.** The control plane must sit at about 0% CPU and use less than
   30 MB RSS when idle. Pollers back off when nothing is loaded. The UI does no work while closed. There
   is no Electron.
-- **Never write an inference engine.** Cerberus supervises llama.cpp (`llama-server`), LM Studio
-  (`lms`), Ollama and, later, vLLM.
+- **Never write an inference engine.** Cerberus runs models through llama.cpp (`llama-server`), the
+  default and recommended engine; LM Studio (`lms`) and Ollama are supported extras (see "llama.cpp
+  first", 2026-12-04).
 - **Vendor-neutral.** Everything works with no Anthropic or Claude software present. Claude Code is
   one optional agent profile, and Anthropic is one optional provider.
 - **Consumer subscriptions are never proxied.** A subscription is used only by running its official
@@ -132,7 +133,8 @@ func (m *Manager) Unload(ctx context.Context, id string) error
 func (m *Manager) Shutdown(ctx context.Context)
 ```
 
-- **llamacpp:** configured `ModelConfig` entries with `Path`. Spawns `cfg.Engines.LlamaCpp.Binary -m PATH --host 127.0.0.1 --port <free> -c CTX -np PARALLEL --jinja --flash-attn on --metrics` plus `Args`, then waits for `GET /health` to return 200 (timeout `LoadTimeoutSec`). Process output goes to `logs/<id>.log`. Unload sends SIGTERM to the process group, then SIGKILL after 10 s. Also scans `ModelDirs` for `*.gguf` (id = file stem, mmproj files skipped).
+- **llamacpp, a running server** (`engines.llamacpp.url`, added 2026-12-04): see "llama.cpp first" below.
+- **llamacpp, spawned:** configured `ModelConfig` entries with `Path`. Spawns `cfg.Engines.LlamaCpp.Binary -m PATH --host 127.0.0.1 --port <free> -c CTX -np PARALLEL --jinja --flash-attn on --metrics` plus `Args`, then waits for `GET /health` to return 200 (timeout `LoadTimeoutSec`). Process output goes to `logs/<id>.log`. Unload sends SIGTERM to the process group, then SIGKILL after 10 s. Also scans `ModelDirs` for `*.gguf` (id = file stem, mmproj files skipped).
 - **lmstudio:** `lms ls --json`, `lms ps --json`, `lms load <key> --context-length N --ttl S -y --identifier <key>`, `lms unload <key>`, `lms server start` if `GET {base}/models` fails. Base from config (default `http://127.0.0.1:1234/v1`).
 - **ollama:** `GET /api/tags`, `GET /api/ps`; load = `POST /api/generate {"model":M,"keep_alive":"<ttl>"}`; unload = `keep_alive:0`; OpenAI base `{url}/v1`.
 - **openai (cloud providers):** one backend per `ProviderConfig`. Model IDs are `<provider>/<model>`. Models come from config or from `GET {base}/models`, cached for 10 min. The key comes from `KeyEnv`, or else from `secrets.json` (in the config dir, mode 0600, `{"<provider>":"key"}`). Load and Unload do nothing.
@@ -6235,3 +6237,88 @@ Flow / Diff keep their section bars unchanged.
   updates keeps its row, pinned and id ties, the tree); `users.test.mjs` (the `index.html` shell);
   `sectionbar.test.mjs` (`.view-bar` gone); `smoke.test.mjs` (the `groupSessions` test became a
   `countWaiting` test).
+
+# llama.cpp first (2026-12-04)
+
+Carino's rule for anything with a language model: llama.cpp's `llama-server` is the engine.
+Ollama, LM Studio and Jan keep working where they already do, as extras: never the default, the
+recommendation or the first thing the docs show, and no feature is built for one of them only.
+Cerberus already ran llama.cpp (it spawned one `llama-server` per model), but a `llama-server`
+that runs on its own (the Beelink's router in a container, a desktop's `llama-server -hf ...`)
+could only be added as an OpenAI provider, with no load, unload, state or memory, and the
+container units, the download box's guesses and Ollama's on-by-default setting all leaned on
+Ollama.
+
+## As built
+
+- **`engines.llamacpp.url`** (empty by default): a running `llama-server`. When set, the llama.cpp
+  backend is `llamaServer` (`internal/engine/llamaserver.go`) instead of the spawner, with the
+  same backend name (`llamacpp`), so the gateway's llama.cpp features apply: `return_progress`,
+  the `/slots` stall probe (now `/slots?model=<name>`, which a router needs and a single-model
+  server ignores) and `count_tokens` through `/apply-template` + `/tokenize` (both bodies now carry
+  `model`). A `/v1` suffix on the URL is accepted.
+  - **Router mode** (`--models-dir`): `GET /models` lists every model with `status.value`
+    (`loaded` | `loading` | `unloaded`), `status.args` (the command line the router starts it
+    with: `--ctx-size`/`-c` is the model's context, `--parallel`/`-np` its slots, `--mmproj` and
+    `architecture.input_modalities` containing `image` mark vision, `--model` is its file, whose
+    size and path are used when Cerberus can see the file). Without `--ctx-size` the context is
+    unknown (0): `context_length` is the trained one, often far more than the server allocates,
+    and would swell the VRAM estimate. Load: `POST /models/load {"model": id}` unless it is loaded or
+    loading, then the list is polled (backing off to 2 s) until `loaded`, `status.failed` (the
+    error names the exit code) or `engines.load_timeout_sec`; HTTP 400 "model is not found" is
+    `ErrUnknownModel`. Unload: `POST /models/unload`; an error while the list says the model is
+    already unloaded (its idle timer, another client) is not an error. The manager's idle reaper,
+    room making and the pressure loop therefore work on a router's models as on spawned ones. When
+    Cerberus stops it unloads the router models it loaded (as LM Studio's).
+  - **One model** (`llama-server -m` or `-hf`): `GET /models` answers like `/v1/models` with no
+    `status`; the model is always loaded, its context from `/props`
+    `default_generation_settings.n_ctx`, slots from `total_slots`, vision from
+    `modalities.vision`. Load and unload do nothing (Cerberus cannot unload it).
+  - Health: `GET /health` (cached 30 s, like Ollama's probe). Delete: only a file Cerberus can
+    see inside `engines.llamacpp.model_dirs`.
+- **Ollama is off in a new config** (`engines.ollama.enabled` false). Configs keep working: one
+  saved by Cerberus has `enabled` written out; a hand-written one that names Ollama (an
+  `engines.ollama` block without `enabled`, or a `models[]` entry with backend `ollama`) is read
+  with Ollama on (`config.keepsOllama`, in `Load` and `Parse`). `cerberus init` turns it on when it
+  finds Ollama running; the container's `CERBERUS_OLLAMA_URL` turns it on too.
+- **`cerberus init`** looks at llama.cpp first: a `llama-server` at `engines.llamacpp.url`, else at
+  `http://127.0.0.1:8080` (it must answer `/health` with `{"status":"ok"}`; something else on 8080
+  is ignored), whose models are listed and whose URL is saved; else the `llama-server` program plus
+  `.gguf` files. Its models lead the list, so the default model is a llama.cpp one when there is
+  one. Then LM Studio, then Ollama.
+- **Doctor** ("Model engines") checks llama.cpp first (the server's `/health`, else the program),
+  names a `llama-server` answering on 8080 when the program is missing, says when Ollama runs but
+  is off, and its fix leads with installing llama.cpp for the OS (Fedora `sudo dnf install
+  llama-cpp`, Mac `brew install llama.cpp`, Windows the release zip).
+- **Get models / `cerberus pull`:** `owner/repo` and `owner/repo:QUANT` (as `llama-server -hf`
+  takes them; also after `hf:` or `llamacpp:`) are llama.cpp downloads
+  (`internal/downloads/hf_repo.go`): the repo's file list (`/api/models/<owner>/<repo>/tree/main`)
+  gives the `.gguf` whose quantization (the name's last `-`/`.` part, a split set's
+  `-0000N-of-0000M` left out) is QUANT, else the one whose name contains it, else, with no QUANT,
+  `Q4_K_M` or the first model file; projectors (`mmproj*`) are skipped and a split set is taken by
+  its first file. Then it downloads like a pasted link (resume, checksum, disk check, source note).
+  A missing quantization fails with the ones on offer as suggestions; a repo with no GGUF suggests
+  GGUF builds of it found on Hugging Face (and `lms owner/repo` when LM Studio is installed). A bare
+  name (`qwen3`, `qwen3:8b`) still goes to LM Studio when `lms` exists, else to Ollama when it is
+  on, else to llama.cpp, which asks for `owner/repo[:QUANT]`. The web box (`downloads.js`
+  `classifyRef`) routes the same way, and a Hugging Face repo page link now goes to llama.cpp.
+- **Containers:** `cerberus-llama.container` (router mode over `~/models/gguf`,
+  `ghcr.io/ggml-org/llama.cpp:server-vulkan`, `/dev/dri`) is the model server in the units and in
+  `compose.yaml`; `CERBERUS_LLAMACPP_URL` sets `engines.llamacpp.url` (and turns llama.cpp on) on
+  every start. The first start no longer turns llama.cpp off. `cerberus-ollama.container` stays as
+  an extra.
+
+## Not done, worth a look
+
+- A router reads `--models-dir` when it starts and lists only one level of it (a file, or a folder
+  per model), while Get models saves `<owner>/<repo>/<file>.gguf`. The Beelink links downloads in
+  with `beelink-models-sync` and restarts llama; the container docs say to link and restart by hand.
+  Saving straight into a router's layout, and asking the router to read its folder again, would
+  close that gap.
+- `owner/repo:QUANT` downloads the model file only, not the repo's `mmproj` (llama-server `-hf`
+  fetches both). A projector in the same folder is still paired by the spawner's scan.
+- The Beelink's Cerberus reaches its llama as an OpenAI provider (`beelink`); with
+  `engines.llamacpp.url` = `http://llama:8080` it would get load, unload and state, but its model
+  IDs would change from `beelink/<name>` to `<name>`. That is the Beelink's call (its repo).
+- LM Studio stays on by default (a no-op without `lms`) and still takes bare names first when it is
+  installed: llama.cpp has no catalogue to search a bare name in.

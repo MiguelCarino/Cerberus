@@ -25,7 +25,7 @@ package api
 //	    "sub":   you: the root session's task or the chat's first message, one line, at most 120 characters;
 //	             session: "agent · model · workspace" (empty parts left out);
 //	             chat: "model · backend · mode" (empty parts left out);
-//	             model: its backend ("ollama", "llama.cpp", ...) or cloud provider,
+//	             model: its backend ("llama.cpp", "ollama", ...) or cloud provider,
 //	    "state": session: its state ("running", "waiting", "done", ...);
 //	             chat: its run state ("thinking", "writing", "tool", "waiting", "done",
 //	                   "stopped", "error"), else "busy" or "idle";

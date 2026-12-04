@@ -22,6 +22,7 @@ import (
 	"carino.systems/cerberus/internal/api/doctor"
 	"carino.systems/cerberus/internal/api/qr"
 	"carino.systems/cerberus/internal/config"
+	"carino.systems/cerberus/internal/engine"
 	"carino.systems/cerberus/internal/platform"
 	"carino.systems/cerberus/packaging"
 )
@@ -125,11 +126,14 @@ type Detected struct {
 
 // EngineFound is one model engine.
 type EngineFound struct {
-	Name    string   `json:"name"` // lmstudio, ollama, llamacpp
+	Name    string   `json:"name"` // llamacpp, lmstudio, ollama
 	Found   bool     `json:"found"`
 	Detail  string   `json:"detail"`
 	Running bool     `json:"running"`
 	Models  []string `json:"models"`
+	// URL is a running llama-server init found (llama.cpp only); init
+	// saves it as engines.llamacpp.url.
+	URL string `json:"url,omitempty"`
 }
 
 // TailscaleInfo is the tailnet view of this machine.
@@ -151,7 +155,20 @@ func (m machine) detect(ctx context.Context, cfg *config.Config) Detected {
 		return p, err == nil
 	}
 
-	// LM Studio: the lms tool (also ~/.lmstudio/bin/lms) and its model list.
+	// llama.cpp first, the default engine: a llama-server that already
+	// runs (engines.llamacpp.url, else its default port 8080; router mode
+	// lists every model of its --models-dir), else the llama-server program
+	// plus .gguf files in the model folders, which Cerberus starts itself.
+	lc := EngineFound{Name: "llamacpp"}
+	if url, ids, ok := m.llamaServer(ctx, cfg); ok {
+		lc.Found, lc.Running, lc.Detail, lc.URL, lc.Models = true, true, url, url, ids
+	} else if p, ok := have(orDefault(cfg.Engines.LlamaCpp.Binary, "llama-server")); ok {
+		lc.Found, lc.Detail = true, p
+		lc.Models = scanModels(cfg.Engines.LlamaCpp.ModelDirs)
+	}
+	d.Engines = append(d.Engines, lc)
+
+	// LM Studio (an extra): the lms tool (also ~/.lmstudio/bin/lms) and its model list.
 	lms := EngineFound{Name: "lmstudio"}
 	bin, ok := have(orDefault(cfg.Engines.LMStudio.Binary, "lms"))
 	if !ok {
@@ -171,7 +188,8 @@ func (m machine) detect(ctx context.Context, cfg *config.Config) Detected {
 	}
 	d.Engines = append(d.Engines, lms)
 
-	// Ollama: its API answers with the installed models.
+	// Ollama (an extra): its API answers with the installed models. init
+	// turns it on when it runs (initSettings).
 	oll := EngineFound{Name: "ollama"}
 	if p, ok := have("ollama"); ok {
 		oll.Found, oll.Detail = true, p
@@ -195,14 +213,6 @@ func (m machine) detect(ctx context.Context, cfg *config.Config) Detected {
 		}
 	}
 	d.Engines = append(d.Engines, oll)
-
-	// llama.cpp: llama-server plus .gguf files in the model folders.
-	lc := EngineFound{Name: "llamacpp"}
-	if p, ok := have(orDefault(cfg.Engines.LlamaCpp.Binary, "llama-server")); ok {
-		lc.Found, lc.Detail = true, p
-		lc.Models = scanModels(cfg.Engines.LlamaCpp.ModelDirs)
-	}
-	d.Engines = append(d.Engines, lc)
 	seen := map[string]bool{}
 	for _, e := range d.Engines {
 		for _, id := range e.Models {
@@ -293,6 +303,46 @@ func (m machine) detect(ctx context.Context, cfg *config.Config) Detected {
 		}
 	}
 	return d
+}
+
+// llamaServer looks for a running llama-server: at engines.llamacpp.url,
+// else at its default address. It must answer /health with "ok" and list
+// its models (GET /models, as llama-server answers in both modes, else
+// /v1/models).
+func (m machine) llamaServer(ctx context.Context, cfg *config.Config) (url string, ids []string, ok bool) {
+	url = strings.TrimSuffix(strings.TrimRight(cfg.Engines.LlamaCpp.URL, "/"), "/v1")
+	if url == "" {
+		url = engine.DefaultLlamaServerURL
+	}
+	raw, err := m.httpGet(ctx, url+"/health")
+	if err != nil {
+		return "", nil, false
+	}
+	var health struct {
+		Status string `json:"status"`
+	}
+	if json.Unmarshal(raw, &health) != nil || health.Status != "ok" {
+		return "", nil, false
+	}
+	if raw, err = m.httpGet(ctx, url+"/models"); err != nil {
+		if raw, err = m.httpGet(ctx, url+"/v1/models"); err != nil {
+			return "", nil, false
+		}
+	}
+	var list struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(raw, &list) != nil {
+		return "", nil, false
+	}
+	for _, d := range list.Data {
+		if d.ID != "" {
+			ids = append(ids, d.ID)
+		}
+	}
+	return url, ids, true
 }
 
 func (m machine) isFile(p string) bool {
@@ -585,6 +635,16 @@ func initSettings(cfg *config.Config, d Detected, ans InitAnswers) (map[string]a
 	set := map[string]any{"server.init_done": true}
 	if ans.Model != "" {
 		set["engines.default_model"] = ans.Model
+	}
+	for _, e := range d.Engines {
+		switch {
+		case e.Name == "llamacpp" && e.URL != "" && e.URL != cfg.Engines.LlamaCpp.URL:
+			// A llama-server already runs: use it rather than start our own.
+			set["engines.llamacpp.url"] = e.URL
+		case e.Name == "ollama" && e.Running && !cfg.Engines.Ollama.Enabled:
+			// Ollama is an extra, off in a new config: on when it runs here.
+			set["engines.ollama.enabled"] = true
+		}
 	}
 	_, port, err := net.SplitHostPort(cfg.Server.Listen)
 	if err != nil || port == "" {

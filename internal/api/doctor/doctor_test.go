@@ -250,6 +250,48 @@ func TestChecksAgainstFixtureStates(t *testing.T) {
 	}
 }
 
+// llama.cpp is checked first: a running llama-server (engines.llamacpp.url),
+// else the llama-server program. Ollama, an extra, is off unless turned on;
+// the fix names it only when it runs and nothing else does.
+func TestEnginesLlamaCppFirst(t *testing.T) {
+	run := func(edit func(f *fixture)) Check {
+		f := newFixture(t)
+		edit(f)
+		return f.run()["engines"]
+	}
+	c := run(func(f *fixture) {
+		f.cfg.Engines.LlamaCpp.URL = "http://llama:8080/v1"
+		f.reach = map[string]bool{"http://llama:8080/health": true}
+	})
+	if c.Status != OK || !strings.HasPrefix(c.Detail, "llama.cpp (llama-server at http://llama:8080)") {
+		t.Errorf("server up: %s %q", c.Status, c.Detail)
+	}
+	c = run(func(f *fixture) {
+		f.cfg.Engines.LlamaCpp.URL = "http://llama:8080"
+		f.cfg.Engines.LMStudio.Enabled = false
+		f.reach = nil
+	})
+	if c.Status != Warn || !strings.Contains(c.Detail, "llama-server at http://llama:8080 not reachable") || !strings.Contains(c.Fix, "llama-server --models-dir") {
+		t.Errorf("server down: %s %q fix %q", c.Status, c.Detail, c.Fix)
+	}
+	c = run(func(f *fixture) {
+		delete(f.path, "llama-server")
+		delete(f.path, "lms")
+		f.reach = map[string]bool{"http://127.0.0.1:8080/health": true, "http://127.0.0.1:11434/api/version": true}
+	})
+	if c.Status != Warn || !strings.Contains(c.Fix, "engines.llamacpp.url http://127.0.0.1:8080") ||
+		!strings.Contains(c.Fix, "engines.ollama.enabled true") || !strings.Contains(c.Fix, "sudo dnf install llama-cpp") {
+		t.Errorf("hints: %s %q fix %q", c.Status, c.Detail, c.Fix)
+	}
+	if strings.Index(c.Fix, "llamacpp.url") > strings.Index(c.Fix, "ollama.enabled") {
+		t.Errorf("llama.cpp's hint must come first: %q", c.Fix)
+	}
+	c = run(func(f *fixture) { f.cfg.Engines.Ollama.Enabled = true })
+	if c.Status != OK || c.Detail != "llama.cpp, LM Studio, Ollama" {
+		t.Errorf("all on: %s %q", c.Status, c.Detail)
+	}
+}
+
 func TestConfigLoadFailure(t *testing.T) {
 	rep := Run(context.Background(), Env{CfgErr: errors.New("config x: invalid character"), ConfigPath: "/x/config.json"})
 	if len(rep.Checks) != 1 || rep.Checks[0].Status != Fail || rep.Worst() != Fail {

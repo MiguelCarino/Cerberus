@@ -1,11 +1,13 @@
-# Optional Quadlet unit: Ollama next to Cerberus, on the private
-# cerberus network only (no published port).
+# Optional Quadlet unit: Ollama next to Cerberus, an extra model server
+# (llama.cpp, cerberus-llama.container, is the default), on the private
+# cerberus network only (no published port). Set
+# CERBERUS_OLLAMA_URL=http://cerberus-ollama:11434 in cerberus.container.
 #
 # NVIDIA GPU: install nvidia-container-toolkit on the host and generate the
 # CDI spec once (sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml).
 # Without a GPU, remove the AddDevice line and Ollama runs on the CPU.
 #
-# Pull a model:  podman exec cerberus cerberus pull qwen3:8b
+# Pull a model:  podman exec cerberus cerberus pull ollama:qwen3:8b
 
 [Unit]
 Description=Ollama for Cerberus

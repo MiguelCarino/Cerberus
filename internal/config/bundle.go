@@ -87,7 +87,7 @@ type BundleModel struct {
 	ID      string `json:"id"`
 	Backend string `json:"backend"`        // llamacpp | lmstudio | ollama
 	Name    string `json:"name,omitempty"` // the backend's own name
-	Ref     string `json:"ref,omitempty"`  // what downloads it: an Ollama name, an LM Studio name, a Hugging Face .gguf URL; "" = unknown
+	Ref     string `json:"ref,omitempty"`  // what downloads it: a Hugging Face .gguf URL (llama.cpp), an LM Studio or Ollama name; "" = unknown
 	SizeMiB int    `json:"size_mib,omitempty"`
 	// Config is the models[] entry (registry entry) for this model, when the
 	// exporting config has one. Machine-specific paths are kept; Import

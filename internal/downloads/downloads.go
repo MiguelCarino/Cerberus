@@ -1,15 +1,17 @@
 // Package downloads is the model download manager: it fetches local models
 // without the command line, for the three local engines.
 //
-//   - LM Studio: runs `lms get <query> --yes` and parses progress from its
-//     output.
-//   - Ollama: POST /api/pull with streaming progress.
-//   - llama.cpp: a plain GGUF file from a Hugging Face https URL, into the
-//     first llama.cpp models folder (<dir>/<owner>/<repo>/<file>.gguf). The
-//     download goes to <file>.gguf.part and resumes with an HTTP Range
-//     request; it is checked against the SHA-256 the Hugging Face repo
-//     publishes for the file (X-Linked-Etag) when there is one, and refused
-//     when free disk is below what is left to fetch plus 2 GiB.
+//   - llama.cpp (the default engine): a plain GGUF file from Hugging Face,
+//     named by an https link or as llama-server -hf takes it
+//     (owner/repo[:quant]), into the first llama.cpp models folder
+//     (<dir>/<owner>/<repo>/<file>.gguf). The download goes to
+//     <file>.gguf.part and resumes with an HTTP Range request; it is
+//     checked against the SHA-256 the Hugging Face repo publishes for the
+//     file (X-Linked-Etag) when there is one, and refused when free disk is
+//     below what is left to fetch plus 2 GiB.
+//   - LM Studio (an extra): runs `lms get <query> --yes` and parses
+//     progress from its output.
+//   - Ollama (an extra): POST /api/pull with streaming progress.
 //
 // One download runs at a time per engine; the others wait in that engine's
 // queue. Each item reports bytes, total, rate and ETA. A runner goroutine
@@ -82,8 +84,8 @@ var (
 
 // Request asks for one download.
 type Request struct {
-	Engine string `json:"engine"` // lmstudio | ollama | llamacpp; "" = guess from Ref
-	Ref    string `json:"ref"`    // LM Studio query, Ollama model name, or Hugging Face URL
+	Engine string `json:"engine"` // llamacpp | lmstudio | ollama; "" = guess from Ref
+	Ref    string `json:"ref"`    // Hugging Face URL or owner/repo[:quant], LM Studio query, or Ollama model name
 	SHA256 string `json:"sha256,omitempty"`
 }
 
@@ -219,15 +221,25 @@ func New(opt Options) *Manager {
 		jobs: map[string]*job{}, queues: map[string][]*job{}, running: map[string]*job{}}
 }
 
-// ParseRef turns a `cerberus pull` reference into a request: an https URL is
-// a Hugging Face GGUF for llama.cpp; "ollama:<name>", "lms:<query>" or
-// "lmstudio:<query>" pick the engine; anything else leaves Engine empty
-// (Add then prefers LM Studio when lms exists, else Ollama).
+// ParseRef turns a `cerberus pull` reference into a request: an https URL or
+// owner/repo[:quant] (as llama-server -hf takes it) is a Hugging Face GGUF
+// for llama.cpp, as is anything after "hf:" or "llamacpp:"; "ollama:<name>",
+// "lms:<query>" or "lmstudio:<query>" pick an extra engine; anything else
+// leaves Engine empty (Add then guesses: guessEngine).
 func ParseRef(ref string) Request {
 	ref = strings.TrimSpace(ref)
 	low := strings.ToLower(ref)
 	switch {
 	case strings.HasPrefix(low, "https://") || strings.HasPrefix(low, "http://"):
+		return Request{Engine: EngineLlamaCpp, Ref: ref}
+	case strings.HasPrefix(low, "hf:"), strings.HasPrefix(low, "llamacpp:"):
+		_, rest, _ := strings.Cut(ref, ":")
+		rest = strings.TrimSpace(rest)
+		if r := strings.ToLower(rest); !isHFRepoRef(rest) && !strings.HasPrefix(r, "https://") && !strings.HasPrefix(r, "http://") {
+			rest = "https://huggingface.co/" + strings.TrimPrefix(rest, "/") // hf:owner/repo/resolve/main/x.gguf
+		}
+		return Request{Engine: EngineLlamaCpp, Ref: rest}
+	case isHFRepoRef(ref):
 		return Request{Engine: EngineLlamaCpp, Ref: ref}
 	case strings.HasPrefix(low, "ollama:"):
 		return Request{Engine: EngineOllama, Ref: strings.TrimSpace(ref[len("ollama:"):])}
@@ -279,8 +291,10 @@ func (m *Manager) Add(req Request) (Item, error) {
 	return j.it, nil
 }
 
-// guessEngine picks LM Studio when lms exists, else Ollama, for a reference
-// without an engine.
+// guessEngine picks the engine for a reference ParseRef could not place (a
+// bare name such as qwen3 or qwen3:8b, which llama.cpp cannot look up):
+// LM Studio's catalogue search when lms exists, else Ollama when it is on,
+// else llama.cpp, which then asks for owner/repo[:quant].
 func (m *Manager) guessEngine(req Request) Request {
 	r := ParseRef(req.Ref)
 	r.SHA256 = req.SHA256
@@ -288,10 +302,13 @@ func (m *Manager) guessEngine(req Request) Request {
 		return r
 	}
 	c := m.opt.Config()
-	if c.Engines.LMStudio.Enabled && m.opt.LMSBinary() != "" {
+	switch {
+	case c.Engines.LMStudio.Enabled && m.opt.LMSBinary() != "":
 		r.Engine = EngineLMStudio
-	} else {
+	case c.Engines.Ollama.Enabled && c.Engines.Ollama.URL != "":
 		r.Engine = EngineOllama
+	default:
+		r.Engine = EngineLlamaCpp
 	}
 	return r
 }
@@ -327,6 +344,24 @@ func (m *Manager) validate(req *Request) (string, error) {
 		}
 		return req.Ref, nil
 	case EngineLlamaCpp:
+		if len(c.Engines.LlamaCpp.ModelDirs) == 0 || c.Engines.LlamaCpp.ModelDirs[0] == "" {
+			return "", fmt.Errorf("%w: no llama.cpp models folder is configured", ErrUnavailable)
+		}
+		if low := strings.ToLower(req.Ref); !strings.HasPrefix(low, "https://") && !strings.HasPrefix(low, "http://") {
+			// owner/repo[:quant]: the file is looked up when the job runs.
+			if req.SHA256 != "" {
+				return "", fmt.Errorf("%w: a checksum is for one file; give the link to the .gguf file", ErrBadRef)
+			}
+			owner, repo, quant, err := parseHFRepoRef(req.Ref)
+			if err != nil {
+				return "", err
+			}
+			req.Ref = owner + "/" + repo
+			if quant != "" {
+				req.Ref += ":" + quant
+			}
+			return req.Ref, nil
+		}
 		src, err := parseHFURL(req.Ref)
 		if err != nil {
 			return "", err
@@ -341,9 +376,6 @@ func (m *Manager) validate(req *Request) (string, error) {
 		}
 		if err := m.checkURL(src.url, false); err != nil {
 			return "", err
-		}
-		if len(c.Engines.LlamaCpp.ModelDirs) == 0 || c.Engines.LlamaCpp.ModelDirs[0] == "" {
-			return "", fmt.Errorf("%w: no llama.cpp models folder is configured", ErrUnavailable)
 		}
 		req.Ref = src.url
 		return src.file, nil
