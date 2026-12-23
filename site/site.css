@@ -1,5 +1,5 @@
 /* site.css: the cerberus.carino.systems product page. Builds on carino-ui.css
-   (tokens, .landing-hero, .terminal, .modal, .tabbar, .privacy-line) and only
+   (tokens, .landing-hero, .terminal, .modal, .tabbar) and only
    adds this page's layout. Breakpoints are the fleet's two: 900 and 640. */
 
 html { scroll-behavior: smooth; }
