@@ -3,8 +3,8 @@
 The repo root is the GitHub Pages site (`CNAME` = `cerberus.carino.systems`). The page is the root
 `index.html`, and everything it loads is under `site/`. It is a fleet **product** page (Branding
 `#pagetypes`): hero with what it does, systems line, install with copyable commands (one tab per
-operating system, the visitor's first), feature dialogs, screenshots, FAQ, privacy line under the
-install block. No footer: the About popup takes `[data-carino-about]`.
+operating system, the visitor's first), feature dialogs, screenshots, FAQ. No footer: the About popup
+takes `[data-carino-about]`.
 
 The daemon never serves this page. The Go embed is `web/embed.go` → `//go:embed all:dist`, so only
 `web/dist` is in the binary; `index.html` and `site/` sit outside it, and `site/` has no Go files.
